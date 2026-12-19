@@ -1,4 +1,3 @@
-
 import React, { useRef, useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Menu from "../../layouts/Menu";
@@ -8,7 +7,8 @@ import { useLanguage } from "../../context/LanguageContext.jsx";
 const VERSIONES_CONTRATO_ADMITIDAS = new Set([
   "CONTRATO_SERVICIOS_V2_2026-11-06",
   "CONTRATO_SERVICIOS_V3_2026-11-12",
-  "CONTRATO_SERVICIOS_V4_2026-11-22"
+  "CONTRATO_SERVICIOS_V4_2026-11-22",
+  "CONTRATO_SERVICIOS_V5_2026-12-19"
 ]);
 
 const VERSION_CONSENTIMIENTO_INICIO =
@@ -133,14 +133,17 @@ export default function ClienteFirmaDibujar({
 
         const esV4 =
           versionRegistrada === "CONTRATO_SERVICIOS_V4_2026-11-22";
+        const esV5 =
+          versionRegistrada === "CONTRATO_SERVICIOS_V5_2026-12-19";
 
-        const permanenciaAnual = esV4
+        const permanenciaAnual = esV4 || esV5
           ? contrato.permanencia_anual === true
           : periodicidad === "anual";
 
+        const descuentoAnualPct = Number(contrato.descuento_anual_pct ?? 0);
         const descuentoCompromiso = esV4
           ? Number(contrato.descuento_compromiso_pct ?? 0)
-          : Number(contrato.descuento_anual_pct ?? 0);
+          : descuentoAnualPct;
 
         if (esV4) {
           if (
@@ -154,6 +157,27 @@ export default function ClienteFirmaDibujar({
             setEstadoComprobacion("error");
             setMensajeComprobacion(
               "Los datos de cobro mensual, compromiso y descuento del contrato no son válidos. Contacta con administración."
+            );
+            return;
+          }
+        } else if (esV5) {
+          const mensualValido =
+            periodicidad === "mensual" &&
+            permanenciaAnual === false &&
+            descuentoAnualPct === 0;
+          const anualValido =
+            periodicidad === "anual" &&
+            permanenciaAnual === true &&
+            descuentoAnualPct === 10;
+          if (
+            (!mensualValido && !anualValido) ||
+            Number(contrato.descuento_compromiso_pct ?? 0) !== 0 ||
+            !Number.isFinite(Number(contrato.precio_sin_descuento)) ||
+            Number(contrato.precio_sin_descuento) <= 0
+          ) {
+            setEstadoComprobacion("error");
+            setMensajeComprobacion(
+              "La modalidad de pago mensual o anual del contrato V5 no es coherente. Contacta con administración."
             );
             return;
           }
@@ -171,9 +195,9 @@ export default function ClienteFirmaDibujar({
 
         setContratoInfo({
           periodicidad_pago: periodicidad,
-          descuento_anual_pct: descuentoCompromiso,
+          descuento_anual_pct: descuentoAnualPct,
           permanencia_anual: permanenciaAnual,
-          descuento_compromiso_pct: descuentoCompromiso,
+          descuento_compromiso_pct: esV4 ? descuentoCompromiso : 0,
           precio_sin_descuento: Number(
             contrato.precio_sin_descuento ?? 0
           ),
@@ -372,7 +396,7 @@ export default function ClienteFirmaDibujar({
       } = await supabase
         .from("contratos")
         .select(
-          "id, estado, firma_url, firma_cliente, periodicidad_pago, permanencia_anual, descuento_compromiso_pct, version_condiciones"
+          "id, estado, firma_url, firma_cliente, periodicidad_pago, descuento_anual_pct, permanencia_anual, descuento_compromiso_pct, duracion_meses, fecha_fin, version_condiciones"
         )
         .eq("id", numericId)
         .maybeSingle();
@@ -417,7 +441,16 @@ export default function ClienteFirmaDibujar({
             contratoInfo.permanencia_anual ||
             Number(
               contratoActual.descuento_compromiso_pct ?? 0
-            ) !== contratoInfo.descuento_compromiso_pct))
+            ) !== contratoInfo.descuento_compromiso_pct)) ||
+        (contratoInfo.version_condiciones ===
+          "CONTRATO_SERVICIOS_V5_2026-12-19" &&
+          (contratoActual.permanencia_anual !==
+            contratoInfo.permanencia_anual ||
+            Number(contratoActual.descuento_anual_pct ?? 0) !==
+              contratoInfo.descuento_anual_pct ||
+            Number(contratoActual.descuento_compromiso_pct ?? 0) !== 0 ||
+            Number(contratoActual.duracion_meses ?? 0) !==
+              (contratoInfo.periodicidad_pago === "anual" ? 12 : 0)))
       ) {
         throw new Error(
           "Las condiciones o la periodicidad del contrato han cambiado. Actualiza la pantalla antes de firmar."
@@ -688,6 +721,57 @@ export default function ClienteFirmaDibujar({
               }}
             >
               {contratoInfo?.version_condiciones ===
+              "CONTRATO_SERVICIOS_V5_2026-12-19" ? (
+                contratoInfo.periodicidad_pago === "anual" ? (
+                  <>
+                    Acepto expresamente que el contrato tenga una duración
+                    inicial de 12 meses, con pago anual anticipado y un
+                    descuento del {contratoInfo.descuento_anual_pct} %
+                    sobre las doce mensualidades, antes de IVA. Acepto que
+                    se renueve automáticamente por períodos sucesivos de
+                    12 meses, con el correspondiente pago anual anticipado
+                    y el descuento aplicable indicado en el contrato, salvo
+                    que solicite la cancelación con al menos un mes de
+                    preaviso antes de la renovación. El servicio se mantiene
+                    durante el período ya pagado. No se realizará una
+                    devolución automática por una cancelación voluntaria
+                    anticipada, sin perjuicio de los derechos legales.
+                    No se modificarán unilateralmente el precio ni el
+                    alcance del servicio.
+                    <br /><br />
+                    I expressly agree that the agreement has an initial
+                    term of 12 months, paid annually in advance with a
+                    { " " }{contratoInfo.descuento_anual_pct}% discount on
+                    the twelve monthly fees before VAT. I agree that it
+                    automatically renews for successive 12-month terms,
+                    with the corresponding annual advance payment and the
+                    discount stated in the agreement, unless I request
+                    cancellation at least one month before renewal. Service
+                    continues throughout the period already paid. No
+                    automatic refund will be made for voluntary early
+                    cancellation, without prejudice to statutory rights.
+                    The price and scope of the service will not be changed
+                    unilaterally.
+                  </>
+                ) : (
+                  <>
+                    Acepto expresamente el servicio mensual flexible,
+                    sin permanencia mínima ni descuento anual. La
+                    facturación se realiza mes a mes y el contrato continúa
+                    mes a mes. Puedo solicitar la baja con un mes de
+                    preaviso; el servicio y la cuota correspondiente se
+                    mantienen durante ese preaviso, sin perjuicio de los
+                    derechos legales.
+                    <br /><br />
+                    I expressly accept the flexible monthly service, with
+                    no minimum commitment and no annual discount. Billing
+                    is monthly and the agreement continues month to month.
+                    I may request cancellation with one month's notice;
+                    service and the applicable fee continue during that
+                    notice period, without prejudice to statutory rights.
+                  </>
+                )
+              ) : contratoInfo?.version_condiciones ===
               "CONTRATO_SERVICIOS_V4_2026-11-22" ? (
                 contratoInfo.permanencia_anual ? (
                   <>
