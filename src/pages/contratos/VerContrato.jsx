@@ -278,6 +278,11 @@ export default function VerContrato() {
     };
   };
 
+  const esContratoV5 =
+    contrato?.version_condiciones === "CONTRATO_SERVICIOS_V5_2026-12-19";
+  const esPagoAnualV5 =
+    esContratoV5 && contrato?.periodicidad_pago === "anual";
+
   const firmaUrlOriginal =
     contrato?.firma_cliente || contrato?.firma_url || null;
 
@@ -488,25 +493,87 @@ export default function VerContrato() {
                 </p>
 
                 <p>
-                  <strong>Precio base:</strong>{" "}
+                  <strong>{esPagoAnualV5 ? "Precio base mensual de referencia:" : "Precio base:"}</strong>{" "}
                   {Number.isFinite(Number(contrato.precio))
                     ? Number(contrato.precio).toFixed(2) + " €/mes"
                     : "No registrado"}
                 </p>
 
                 <p>
-                  <strong>IVA:</strong>{" "}
+                  <strong>{esPagoAnualV5 ? "IVA mensual de referencia:" : "IVA:"}</strong>{" "}
                   {contrato.iva != null && Number.isFinite(Number(contrato.iva))
                     ? Number(contrato.iva).toFixed(2) + " €/mes"
                     : "No registrado"}
                 </p>
 
                 <p>
-                  <strong>Total mensual con IVA:</strong>{" "}
+                  <strong>{esPagoAnualV5 ? "Total mensual de referencia con IVA:" : "Total mensual con IVA:"}</strong>{" "}
                   {contrato.precio_total != null && Number.isFinite(Number(contrato.precio_total))
                     ? Number(contrato.precio_total).toFixed(2) + " €/mes"
                     : "No registrado"}
                 </p>
+
+                {esContratoV5 && (
+                  <div
+                    style={{
+                      margin: "12px 0",
+                      padding: "12px",
+                      borderRadius: "8px",
+                      background: "rgba(56,189,248,0.08)",
+                      border: "1px solid rgba(56,189,248,0.3)",
+                      color: "#dbeafe",
+                      lineHeight: 1.65
+                    }}
+                  >
+                    <strong style={{ color: "#38bdf8" }}>
+                      Condiciones de pago V5
+                    </strong>
+
+                    <p style={{ margin: "7px 0" }}>
+                      <strong>Periodicidad:</strong>{" "}
+                      {esPagoAnualV5
+                        ? "Pago anual anticipado de 12 meses"
+                        : "Pago mensual flexible, sin permanencia"}
+                    </p>
+
+                    <p style={{ margin: "6px 0" }}>
+                      <strong>Descuento anual:</strong>{" "}
+                      {Number(contrato.descuento_anual_pct || 0).toFixed(0)}%
+                    </p>
+
+                    {esPagoAnualV5 ? (
+                      <>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>Base anual con descuento:</strong>{" "}
+                          {Number(contrato.precio_facturacion || 0).toFixed(2)} €
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>IVA anual:</strong>{" "}
+                          {Number(contrato.iva_facturacion || 0).toFixed(2)} €
+                        </p>
+                        <p style={{ margin: "6px 0", fontWeight: "700", color: "#7dd3fc" }}>
+                          <strong>Total anual a pagar por adelantado:</strong>{" "}
+                          {Number(contrato.precio_total_facturacion || 0).toFixed(2)} €
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>Fin del período pagado:</strong>{" "}
+                          {String(contrato.fecha_fin || "—").slice(0, 10)}
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          La anualidad se renueva automáticamente. Para evitar
+                          el siguiente cobro, la baja debe solicitarse al
+                          menos un mes antes de la renovación.
+                        </p>
+                      </>
+                    ) : (
+                      <p style={{ margin: "6px 0" }}>
+                        Se factura mes a mes, sin compromiso mínimo ni
+                        descuento anual. La baja se solicita con un mes de
+                        preaviso.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {contrato.modalidad === "custodia_llaves" ? (
                   <p>
@@ -522,7 +589,7 @@ export default function VerContrato() {
                 )}
 
                 <p>
-                  <strong>Renovación automática anual:</strong>{" "}
+                  <strong>{esContratoV5 && !esPagoAnualV5 ? "Renovación automática mensual:" : "Renovación automática anual:"}</strong>{" "}
                   {contrato.renovacion_automatica === true && contrato.renovacion_aceptada_en
                     ? "Aceptada y registrada"
                     : "No consta aceptación expresa"}
@@ -557,9 +624,9 @@ export default function VerContrato() {
 
                 <p>
                   <strong>Fin del período inicial / renovación:</strong>{" "}
-                  {String(
-                    contrato.fecha_fin || ""
-                  ).slice(0, 10)}
+                  {esContratoV5 && !esPagoAnualV5
+                    ? "No hay fecha de vencimiento; continúa mes a mes."
+                    : String(contrato.fecha_fin || "—").slice(0, 10)}
                 </p>
 
                 {/* PREVISUALIZACIÓN DE LA FIRMA EN EL PANEL ADMIN */}
