@@ -1,4 +1,3 @@
-
 import React, { useRef, useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Menu from "../../layouts/Menu";
@@ -855,15 +854,6 @@ export default function ClienteFirmaDibujar({
                     legalmente permitida y justificarse por separado. No se
                     cargará automáticamente. Se mantienen los derechos
                     legales de desistimiento y resolución.
-                    COMPENSACION_DESCUENTO_DISFRUTADO_V1: cuota ordinaria
-                    mensual × 10 % × mensualidades efectivamente facturadas
-                    con descuento hasta la fecha efectiva, con límite del
-                    descuento total previsto para el período inicial de doce
-                    meses. EARLY_TERMINATION_DISCOUNT_BENEFIT_V1: ordinary
-                    monthly fee × 10% × discounted monthly instalments
-                    actually billed up to the effective termination date,
-                    capped at the total discount planned for the initial
-                    twelve-month term.
                     <br /><br />
                     I expressly accept an initial 12-month term, billed
                     monthly with a 10% discount on the ordinary fee before
