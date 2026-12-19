@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Menu from "../../layouts/Menu";
@@ -16,6 +15,7 @@ const TEXTO_DORADO_BRILLO = {
 };
 
 const VERSION_CONTRATO_V4 = "CONTRATO_SERVICIOS_V4_2026-11-22";
+const VERSION_CONTRATO_V5 = "CONTRATO_SERVICIOS_V5_2026-12-19";
 
 export default function Contratos() {
   const navigate = useNavigate();
@@ -215,10 +215,15 @@ export default function Contratos() {
 
     const tieneCompromisoAnual =
       esContratoV4 && contrato.permanencia_anual === true;
+    const esPagoAnualV5 =
+      contrato.version_condiciones === VERSION_CONTRATO_V5 &&
+      contrato.periodicidad_pago === "anual";
 
     const mensajeCompromiso = tieneCompromisoAnual
       ? "\n\nEste contrato tiene un compromiso inicial de 12 meses. La solicitud se tramitará mediante el procedimiento de cancelación vigente. Esta pantalla no calcula ni aplica automáticamente ninguna compensación por baja anticipada."
-      : "";
+      : esPagoAnualV5
+        ? "\n\nEste contrato es de pago anual anticipado. La fecha efectiva de cancelación dependerá del periodo anual pagado y del preaviso aplicable. No se realizará una devolución automática."
+        : "";
 
     const confirmado = window.confirm(
       "¿Solicitar la cancelación de este contrato?\n\n" +
@@ -248,8 +253,8 @@ export default function Contratos() {
 
       alert(
         "✅ Solicitud de cancelación registrada.\n\n" +
-        "El contrato seguirá activo durante el preaviso.\n" +
-        "Fecha efectiva prevista: " + fechaEfectiva + ".\n\n" +
+        (data?.message || "El contrato seguirá activo hasta la fecha efectiva indicada por Stripe.") +
+        "\n\nFecha efectiva prevista: " + fechaEfectiva + ".\n\n" +
         "No se ha eliminado el contrato ni su historial."
       );
 
@@ -406,6 +411,10 @@ export default function Contratos() {
 
             const esContratoV4 =
               c.version_condiciones === VERSION_CONTRATO_V4;
+            const esContratoV5 =
+              c.version_condiciones === VERSION_CONTRATO_V5;
+            const esPagoAnualV5 =
+              esContratoV5 && c.periodicidad_pago === "anual";
 
             const tieneCompromisoAnual =
               esContratoV4 && c.permanencia_anual === true;
@@ -421,7 +430,7 @@ export default function Contratos() {
             const precioMensualContratado = Number(c.precio ?? 0);
 
             const fechaFinCompromiso =
-              tieneCompromisoAnual && c.fecha_fin
+              (tieneCompromisoAnual || esPagoAnualV5) && c.fecha_fin
                 ? String(c.fecha_fin).slice(0, 10)
                 : null;
 
@@ -466,7 +475,41 @@ export default function Contratos() {
                   )}
                 </p>
 
-                {esContratoV4 ? (
+                {esContratoV5 ? (
+                  <div style={estilos.bloqueV4}>
+                    <strong style={{ color: "#38bdf8" }}>
+                      Modalidad contractual V5
+                    </strong>
+                    <div style={{ marginTop: "7px" }}>
+                      {esPagoAnualV5
+                        ? "Pago anual anticipado de 12 meses"
+                        : "Pago mensual flexible, sin permanencia"}
+                    </div>
+                    <div>
+                      Cobro: {esPagoAnualV5 ? "anual por adelantado" : "mensual"}
+                    </div>
+                    <div>Precio ordinario mensual (sin IVA): {precioOrdinario.toFixed(2)} €</div>
+                    <div>Descuento anual: {Number(c.descuento_anual_pct || 0).toFixed(2)}%</div>
+                    {esPagoAnualV5 ? (
+                      <>
+                        <div>Base anual con descuento: {Number(c.precio_facturacion || 0).toFixed(2)} €</div>
+                        <div>IVA anual: {Number(c.iva_facturacion || 0).toFixed(2)} €</div>
+                        <div>Total anual con IVA: {Number(c.precio_total_facturacion || 0).toFixed(2)} €</div>
+                        <div>Fin del período pagado: {fechaFinCompromiso || "No consta fecha"}</div>
+                        <div style={{ marginTop: "6px" }}>
+                          Se renueva por anualidades. La baja debe solicitarse al menos un mes antes de la renovación.
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>Total mensual con IVA: {Number(c.precio_total_facturacion || 0).toFixed(2)} €</div>
+                        <div style={{ marginTop: "6px" }}>
+                          Continúa mes a mes, sin compromiso mínimo ni descuento anual. La baja se solicita con un mes de preaviso.
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ) : esContratoV4 ? (
                   <div style={estilos.bloqueV4}>
                     <strong style={{ color: "#38bdf8" }}>
                       Modalidad contractual V4
