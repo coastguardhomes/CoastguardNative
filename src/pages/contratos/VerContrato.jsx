@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Menu from "../../layouts/Menu";
@@ -27,12 +28,10 @@ export default function VerContrato() {
 
     const referencia = valor.trim();
 
-    // Compatibilidad con PDF devueltos como Data URI.
     if (/^data:/i.test(referencia)) {
       return referencia;
     }
 
-    // Convierte rutas o URL antiguas de Storage en URL temporal.
     try {
       return await resolverUrlPdfSegura(
         referencia,
@@ -280,8 +279,46 @@ export default function VerContrato() {
 
   const esContratoV5 =
     contrato?.version_condiciones === "CONTRATO_SERVICIOS_V5_2026-12-19";
+
+  const esContratoV6 =
+    contrato?.version_condiciones === "CONTRATO_SERVICIOS_V6_2026-12-19";
+
+  const esCustodiaV6 =
+    esContratoV6 && contrato?.modalidad === "custodia_llaves";
+
+  const periodicidadV6 = String(
+    contrato?.periodicidad_pago || "mensual"
+  );
+
+  const permanenciaV6 = contrato?.permanencia_anual === true;
+
   const esPagoAnualV5 =
     esContratoV5 && contrato?.periodicidad_pago === "anual";
+
+  const esPagoAnualV6 =
+    esContratoV6 && periodicidadV6 === "anual";
+
+  const esMensualCompromisoV6 =
+    esContratoV6 &&
+    !esCustodiaV6 &&
+    periodicidadV6 === "mensual" &&
+    permanenciaV6;
+
+  const esMensualFlexibleV6 =
+    esContratoV6 &&
+    periodicidadV6 === "mensual" &&
+    !permanenciaV6;
+
+  const esCustodiaMensualV6 =
+    esCustodiaV6 && periodicidadV6 === "mensual";
+
+  const esCustodiaAnualV6 =
+    esCustodiaV6 && periodicidadV6 === "anual";
+
+  const esModalidadAnualConDescuentoV6 =
+    esPagoAnualV6 && !esCustodiaV6;
+
+  const mostrarCondicionesV6 = esContratoV6;
 
   const firmaUrlOriginal =
     contrato?.firma_cliente || contrato?.firma_url || null;
@@ -302,7 +339,6 @@ export default function VerContrato() {
 
       const referencia = firmaUrlOriginal.trim();
 
-      // Mantener compatibilidad con firmas guardadas como Data URI.
       if (/^data:/i.test(referencia)) {
         if (!cancelado) {
           setFirmaUrlSegura(referencia);
@@ -338,6 +374,38 @@ export default function VerContrato() {
       cancelado = true;
     };
   }, [firmaUrlOriginal]);
+
+  const obtenerTextoModalidadV6 = () => {
+    if (esCustodiaMensualV6) {
+      return "Custodia de llaves mensual, sin permanencia ni descuento";
+    }
+
+    if (esCustodiaAnualV6) {
+      return "Custodia de llaves anual, 12 meses por adelantado y sin descuento";
+    }
+
+    if (esMensualCompromisoV6) {
+      return "Servicio mensual con compromiso inicial de 12 meses y descuento del 10 %";
+    }
+
+    if (esModalidadAnualConDescuentoV6) {
+      return "Servicio anual, 12 meses por adelantado y descuento del 10 %";
+    }
+
+    if (esMensualFlexibleV6) {
+      return "Servicio mensual flexible, sin permanencia ni descuento";
+    }
+
+    return "Modalidad no identificada";
+  };
+
+  const obtenerFechaFinV6 = () => {
+    if (esMensualFlexibleV6 || esCustodiaMensualV6) {
+      return "No hay fecha de vencimiento; continúa mes a mes.";
+    }
+
+    return String(contrato?.fecha_fin || "—").slice(0, 10);
+  };
 
   return (
     <Menu>
@@ -493,21 +561,33 @@ export default function VerContrato() {
                 </p>
 
                 <p>
-                  <strong>{esPagoAnualV5 ? "Precio base mensual de referencia:" : "Precio base:"}</strong>{" "}
+                  <strong>
+                    {esPagoAnualV5 || esContratoV6
+                      ? "Precio base mensual de referencia:"
+                      : "Precio base:"}
+                  </strong>{" "}
                   {Number.isFinite(Number(contrato.precio))
                     ? Number(contrato.precio).toFixed(2) + " €/mes"
                     : "No registrado"}
                 </p>
 
                 <p>
-                  <strong>{esPagoAnualV5 ? "IVA mensual de referencia:" : "IVA:"}</strong>{" "}
+                  <strong>
+                    {esPagoAnualV5 || esContratoV6
+                      ? "IVA mensual de referencia:"
+                      : "IVA:"}
+                  </strong>{" "}
                   {contrato.iva != null && Number.isFinite(Number(contrato.iva))
                     ? Number(contrato.iva).toFixed(2) + " €/mes"
                     : "No registrado"}
                 </p>
 
                 <p>
-                  <strong>{esPagoAnualV5 ? "Total mensual de referencia con IVA:" : "Total mensual con IVA:"}</strong>{" "}
+                  <strong>
+                    {esPagoAnualV5 || esContratoV6
+                      ? "Total mensual de referencia con IVA:"
+                      : "Total mensual con IVA:"}
+                  </strong>{" "}
                   {contrato.precio_total != null && Number.isFinite(Number(contrato.precio_total))
                     ? Number(contrato.precio_total).toFixed(2) + " €/mes"
                     : "No registrado"}
@@ -575,6 +655,141 @@ export default function VerContrato() {
                   </div>
                 )}
 
+                {mostrarCondicionesV6 && (
+                  <div
+                    style={{
+                      margin: "12px 0",
+                      padding: "12px",
+                      borderRadius: "8px",
+                      background: "rgba(56,189,248,0.08)",
+                      border: "1px solid rgba(56,189,248,0.3)",
+                      color: "#dbeafe",
+                      lineHeight: 1.65
+                    }}
+                  >
+                    <strong style={{ color: "#38bdf8" }}>
+                      Condiciones de contratación V6
+                    </strong>
+
+                    <p style={{ margin: "7px 0" }}>
+                      <strong>Modalidad:</strong>{" "}
+                      {obtenerTextoModalidadV6()}
+                    </p>
+
+                    <p style={{ margin: "6px 0" }}>
+                      <strong>Periodicidad de pago:</strong>{" "}
+                      {periodicidadV6 === "anual"
+                        ? "Anual anticipada"
+                        : "Mensual"}
+                    </p>
+
+                    <p style={{ margin: "6px 0" }}>
+                      <strong>Duración inicial:</strong>{" "}
+                      {permanenciaV6 || periodicidadV6 === "anual"
+                        ? "12 meses"
+                        : "Mes a mes, sin permanencia"}
+                    </p>
+
+                    <p style={{ margin: "6px 0" }}>
+                      <strong>Precio ordinario mensual antes de descuento:</strong>{" "}
+                      {Number.isFinite(Number(contrato.precio_sin_descuento))
+                        ? Number(contrato.precio_sin_descuento).toFixed(2) + " €"
+                        : "No registrado"}
+                    </p>
+
+                    <p style={{ margin: "6px 0" }}>
+                      <strong>Descuento aplicado:</strong>{" "}
+                      {esCustodiaV6 || esMensualFlexibleV6
+                        ? "0 %"
+                        : Number(contrato.descuento_anual_pct || 0).toFixed(0) + " %"}
+                    </p>
+
+                    {esMensualCompromisoV6 && (
+                      <>
+                        <p style={{ margin: "6px 0" }}>
+                          Se factura mensualmente durante el compromiso inicial
+                          de 12 meses. Se aplica el descuento del 10 % sobre
+                          la cuota ordinaria antes de IVA.
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>Fin del período inicial:</strong>{" "}
+                          {String(contrato.fecha_fin || "—").slice(0, 10)}
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          La renovación se realiza por períodos sucesivos de
+                          12 meses, con facturación mensual y las condiciones
+                          de descuento indicadas en el contrato.
+                        </p>
+                      </>
+                    )}
+
+                    {esModalidadAnualConDescuentoV6 && (
+                      <>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>Base anual con descuento:</strong>{" "}
+                          {Number(contrato.precio_facturacion || 0).toFixed(2)} €
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>IVA anual:</strong>{" "}
+                          {Number(contrato.iva_facturacion || 0).toFixed(2)} €
+                        </p>
+                        <p style={{ margin: "6px 0", fontWeight: "700", color: "#7dd3fc" }}>
+                          <strong>Total anual a pagar por adelantado:</strong>{" "}
+                          {Number(contrato.precio_total_facturacion || 0).toFixed(2)} €
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>Fin del período pagado:</strong>{" "}
+                          {String(contrato.fecha_fin || "—").slice(0, 10)}
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          La renovación se realiza por períodos sucesivos de
+                          12 meses, con pago anual anticipado y el descuento
+                          indicado en el contrato.
+                        </p>
+                      </>
+                    )}
+
+                    {esCustodiaAnualV6 && (
+                      <>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>Total anual a pagar por adelantado:</strong>{" "}
+                          {Number(contrato.precio_total_facturacion || 0).toFixed(2)} €
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          <strong>Fin del período pagado:</strong>{" "}
+                          {String(contrato.fecha_fin || "—").slice(0, 10)}
+                        </p>
+                        <p style={{ margin: "6px 0" }}>
+                          La custodia se renueva por períodos sucesivos de
+                          12 meses mediante pago anual anticipado, sin descuento.
+                        </p>
+                      </>
+                    )}
+
+                    {esMensualFlexibleV6 && (
+                      <p style={{ margin: "6px 0" }}>
+                        Se factura mes a mes, sin compromiso mínimo ni
+                        descuento. La baja puede solicitarse con un mes
+                        de preaviso.
+                      </p>
+                    )}
+
+                    {esCustodiaMensualV6 && (
+                      <p style={{ margin: "6px 0" }}>
+                        Se factura mes a mes, sin permanencia mínima ni
+                        descuento. La baja puede solicitarse con un mes
+                        de preaviso.
+                      </p>
+                    )}
+
+                    <p style={{ margin: "6px 0" }}>
+                      <strong>Condiciones de cancelación:</strong>{" "}
+                      Se aplican las condiciones aceptadas en el contrato,
+                      respetando en todo caso los derechos legales del cliente.
+                    </p>
+                  </div>
+                )}
+
                 {contrato.modalidad === "custodia_llaves" ? (
                   <p>
                     <strong>Frecuencia:</strong> No aplica (custodia de llaves)
@@ -589,7 +804,15 @@ export default function VerContrato() {
                 )}
 
                 <p>
-                  <strong>{esContratoV5 && !esPagoAnualV5 ? "Renovación automática mensual:" : "Renovación automática anual:"}</strong>{" "}
+                  <strong>
+                    {esContratoV6
+                      ? (periodicidadV6 === "anual"
+                          ? "Renovación automática anual:"
+                          : "Renovación automática mensual:")
+                      : esContratoV5 && !esPagoAnualV5
+                        ? "Renovación automática mensual:"
+                        : "Renovación automática anual:"}
+                  </strong>{" "}
                   {contrato.renovacion_automatica === true && contrato.renovacion_aceptada_en
                     ? "Aceptada y registrada"
                     : "No consta aceptación expresa"}
@@ -624,9 +847,11 @@ export default function VerContrato() {
 
                 <p>
                   <strong>Fin del período inicial / renovación:</strong>{" "}
-                  {esContratoV5 && !esPagoAnualV5
-                    ? "No hay fecha de vencimiento; continúa mes a mes."
-                    : String(contrato.fecha_fin || "—").slice(0, 10)}
+                  {esContratoV6
+                    ? obtenerFechaFinV6()
+                    : esContratoV5 && !esPagoAnualV5
+                      ? "No hay fecha de vencimiento; continúa mes a mes."
+                      : String(contrato.fecha_fin || "—").slice(0, 10)}
                 </p>
 
                 {/* PREVISUALIZACIÓN DE LA FIRMA EN EL PANEL ADMIN */}
@@ -695,49 +920,49 @@ export default function VerContrato() {
               }}
             >
               {(!contratoFirmado || !contrato.pdf_firmado_hash) && (
-              <button
-                onClick={regenerarPDF}
-                disabled={generando}
-                style={{
-                  padding: "12px",
-                  background: "#22c55e",
-                  color: "#fff",
-                  borderRadius: "10px",
-                  border: "none",
-                  fontWeight: "700",
-                  cursor: "pointer",
-                  opacity: generando ? 0.6 : 1,
-                  boxShadow:
-                    "0 0 10px rgba(34,197,94,0.3)",
-                }}
-              >
-                {generando
-                  ? "⌛ Procesando PDF..."
-                  : "📄 Regenerar / Actualizar PDF con Firma"}
-              </button>
+                <button
+                  onClick={regenerarPDF}
+                  disabled={generando}
+                  style={{
+                    padding: "12px",
+                    background: "#22c55e",
+                    color: "#fff",
+                    borderRadius: "10px",
+                    border: "none",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                    opacity: generando ? 0.6 : 1,
+                    boxShadow:
+                      "0 0 10px rgba(34,197,94,0.3)",
+                  }}
+                >
+                  {generando
+                    ? "⌛ Procesando PDF..."
+                    : "📄 Regenerar / Actualizar PDF con Firma"}
+                </button>
               )}
 
               {!contratoFirmado && (
-              <button
-                onClick={enviarAlRolCliente}
-                disabled={enviando}
-                style={{
-                  padding: "12px",
-                  background: "#4db8ff",
-                  color: "#000",
-                  borderRadius: "10px",
-                  border: "none",
-                  fontWeight: "700",
-                  cursor: "pointer",
-                  opacity: enviando ? 0.6 : 1,
-                  boxShadow:
-                    "0 0 10px rgba(0,153,255,0.4)",
-                }}
-              >
-                {enviando
-                  ? "⌛ Actualizando..."
-                  : "📩 Enviar contrato al rol cliente"}
-              </button>
+                <button
+                  onClick={enviarAlRolCliente}
+                  disabled={enviando}
+                  style={{
+                    padding: "12px",
+                    background: "#4db8ff",
+                    color: "#000",
+                    borderRadius: "10px",
+                    border: "none",
+                    fontWeight: "700",
+                    cursor: "pointer",
+                    opacity: enviando ? 0.6 : 1,
+                    boxShadow:
+                      "0 0 10px rgba(0,153,255,0.4)",
+                  }}
+                >
+                  {enviando
+                    ? "⌛ Actualizando..."
+                    : "📩 Enviar contrato al rol cliente"}
+                </button>
               )}
 
               <button
