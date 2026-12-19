@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import Menu from "../../layouts/Menu";
@@ -11,7 +10,8 @@ import { App } from "@capacitor/app";
 const VERSIONES_CONTRATO_ADMITIDAS = new Set([
   "CONTRATO_SERVICIOS_V2_2026-11-06",
   "CONTRATO_SERVICIOS_V3_2026-11-12",
-  "CONTRATO_SERVICIOS_V4_2026-11-22"
+  "CONTRATO_SERVICIOS_V4_2026-11-22",
+  "CONTRATO_SERVICIOS_V5_2026-12-19"
 ]);
 
 const COLOR_DORADO = "#e0b034";
@@ -233,6 +233,7 @@ export default function ClienteContratoVer() {
     }
 
     const esV4 = contrato?.version_condiciones === "CONTRATO_SERVICIOS_V4_2026-11-22";
+    const esV5 = contrato?.version_condiciones === "CONTRATO_SERVICIOS_V5_2026-12-19";
 
     const esV4Coherente = esV4 &&
       String(contrato?.periodicidad_pago || "").toLowerCase() === "mensual" &&
@@ -253,19 +254,46 @@ export default function ClienteContratoVer() {
         )
       );
 
+    const esV5Coherente = esV5 &&
+      Number(contrato?.descuento_compromiso_pct ?? 0) === 0 &&
+      Number.isFinite(Number(contrato?.precio_sin_descuento)) &&
+      Number(contrato?.precio_sin_descuento) > 0 &&
+      (
+        (
+          String(contrato?.periodicidad_pago || "").toLowerCase() === "mensual" &&
+          contrato?.permanencia_anual === false &&
+          Number(contrato?.descuento_anual_pct ?? 0) === 0 &&
+          contrato?.duracion_meses == null &&
+          contrato?.fecha_fin == null
+        ) ||
+        (
+          String(contrato?.periodicidad_pago || "").toLowerCase() === "anual" &&
+          contrato?.permanencia_anual === true &&
+          Number(contrato?.descuento_anual_pct ?? 0) === 10 &&
+          Number(contrato?.duracion_meses) === 12 &&
+          Boolean(contrato?.fecha_fin)
+        )
+      );
+
     const aceptacionPagoValida = esV4
       ? esV4Coherente
-      : contrato?.renovacion_automatica === true &&
-        Boolean(contrato?.renovacion_aceptada_en) &&
-        VERSIONES_CONTRATO_ADMITIDAS.has(
-          String(contrato?.version_condiciones || "")
-        );
+      : esV5
+        ? esV5Coherente &&
+          contrato?.renovacion_automatica === true &&
+          Boolean(contrato?.renovacion_aceptada_en)
+        : contrato?.renovacion_automatica === true &&
+          Boolean(contrato?.renovacion_aceptada_en) &&
+          VERSIONES_CONTRATO_ADMITIDAS.has(
+            String(contrato?.version_condiciones || "")
+          );
 
     if (!aceptacionPagoValida) {
       alert(
         esV4
           ? "Los datos de la modalidad mensual de este contrato no son coherentes. Contacta con el administrador antes de pagar."
-          : "Este contrato no tiene registrada la aceptación expresa de las condiciones de renovación aplicables. Debe aceptarse la versión actualizada antes de iniciar una suscripción."
+          : esV5
+            ? "Los datos de pago mensual o anual del contrato V5 no son coherentes o falta la aceptación de firma. Contacta con el administrador."
+            : "Este contrato no tiene registrada la aceptación expresa de las condiciones de renovación aplicables. Debe aceptarse la versión actualizada antes de iniciar una suscripción."
       );
       return;
     }
@@ -493,6 +521,8 @@ export default function ClienteContratoVer() {
 
   const esContratoV4 =
     contrato.version_condiciones === "CONTRATO_SERVICIOS_V4_2026-11-22";
+  const esContratoV5 =
+    contrato.version_condiciones === "CONTRATO_SERVICIOS_V5_2026-12-19";
 
   const esCompromisoAnualV4 =
     esContratoV4 && contrato.permanencia_anual === true;
@@ -524,11 +554,37 @@ export default function ClienteContratoVer() {
       )
     );
 
+  const descuentoAnualV5 = Number(contrato.descuento_anual_pct || 0);
+  const modalidadV5Coherente = esContratoV5 &&
+    Number(contrato.descuento_compromiso_pct || 0) === 0 &&
+    Number.isFinite(Number(contrato.precio_sin_descuento)) &&
+    Number(contrato.precio_sin_descuento) > 0 &&
+    (
+      (
+        periodicidadPago === "mensual" &&
+        contrato.permanencia_anual === false &&
+        descuentoAnualV5 === 0 &&
+        contrato.duracion_meses == null &&
+        contrato.fecha_fin == null
+      ) ||
+      (
+        periodicidadPago === "anual" &&
+        contrato.permanencia_anual === true &&
+        descuentoAnualV5 === 10 &&
+        Number(contrato.duracion_meses) === 12 &&
+        Boolean(contrato.fecha_fin)
+      )
+    );
+
   const puedePagarContrato = esContratoV4
     ? modalidadV4Coherente
-    : contrato.renovacion_automatica === true &&
-      Boolean(contrato.renovacion_aceptada_en) &&
-      versionContratoAdmitida;
+    : esContratoV5
+      ? modalidadV5Coherente &&
+        contrato.renovacion_automatica === true &&
+        Boolean(contrato.renovacion_aceptada_en)
+      : contrato.renovacion_automatica === true &&
+        Boolean(contrato.renovacion_aceptada_en) &&
+        versionContratoAdmitida;
 
   const formatoEuro = (valor) =>
     Number.isFinite(valor) ? `${valor.toFixed(2)} €` : "—";
@@ -725,7 +781,73 @@ export default function ClienteContratoVer() {
             {contrato.fecha_inicio || "—"}
           </p>
 
-          {esContratoV4 ? (
+          {esContratoV5 ? (
+            <div
+              style={{
+                marginTop: "14px",
+                marginBottom: "16px",
+                padding: "14px",
+                borderRadius: "10px",
+                border: "1px solid rgba(56,189,248,0.35)",
+                background: "rgba(56,189,248,0.08)",
+                lineHeight: 1.6
+              }}
+            >
+              <h4 style={{ margin: "0 0 10px", color: "#7dd3fc" }}>
+                Condiciones de pago
+              </h4>
+
+              <p style={{ margin: "6px 0" }}>
+                <strong>Modalidad:</strong>{" "}
+                {periodicidadPago === "anual"
+                  ? "Pago anual anticipado de 12 meses"
+                  : "Pago mensual flexible, sin permanencia"}
+              </p>
+
+              <p style={{ margin: "6px 0" }}>
+                <strong>Precio ordinario mensual sin IVA:</strong>{" "}
+                {formatoEuro(Number(contrato.precio_sin_descuento || precioBase))}
+              </p>
+
+              <p style={{ margin: "6px 0" }}>
+                <strong>Descuento anual:</strong>{" "}
+                {descuentoAnualV5.toFixed(0)} %
+              </p>
+
+              {periodicidadPago === "anual" ? (
+                <>
+                  <p style={{ margin: "6px 0" }}>
+                    <strong>Base anual con descuento:</strong>{" "}
+                    {formatoEuro(baseFacturacion)}
+                  </p>
+                  <p style={{ margin: "6px 0" }}>
+                    <strong>IVA anual:</strong>{" "}
+                    {formatoEuro(ivaFacturacion)}
+                  </p>
+                  <p style={{ margin: "6px 0", fontWeight: "700", color: "#7dd3fc" }}>
+                    <strong>Total anual a pagar por adelantado:</strong>{" "}
+                    {formatoEuro(totalFacturacion)}
+                  </p>
+                  <p style={{ margin: "6px 0" }}>
+                    <strong>Fin del período pagado:</strong>{" "}
+                    {contrato.fecha_fin || "—"}
+                  </p>
+                  <p style={{ margin: "6px 0" }}>
+                    La renovación es anual. Para evitar el siguiente cobro,
+                    solicita la baja al menos un mes antes de la renovación.
+                    El servicio se mantiene durante el período ya pagado.
+                  </p>
+                </>
+              ) : (
+                <p style={{ margin: "6px 0" }}>
+                  El servicio se factura mes a mes, sin compromiso mínimo ni
+                  descuento anual. Puedes solicitar la baja con un mes de
+                  preaviso; el servicio y la cuota correspondiente se
+                  mantienen durante ese preaviso.
+                </p>
+              )}
+            </div>
+          ) : esContratoV4 ? (
             <div
               style={{
                 marginTop: "14px",
@@ -798,7 +920,7 @@ export default function ClienteContratoVer() {
 
           {!esContratoV4 && (
             <p style={{ margin: "6px 0" }}>
-              <strong>Renovación automática anual:</strong>{" "}
+              <strong>{esContratoV5 && periodicidadPago === "mensual" ? "Renovación automática mensual" : "Renovación automática anual"}:</strong>{" "}
               {contrato.renovacion_automatica === true &&
               contrato.renovacion_aceptada_en
                 ? "Aceptada y registrada"
