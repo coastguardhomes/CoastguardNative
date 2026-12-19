@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from "react";
 import Menu from "../../layouts/Menu";
 import { supabase } from "../../lib/supabase";
@@ -21,6 +22,17 @@ export default function EditarContrato() {
   const [procesando, setProcesando] = useState(false);
   const [contratoFirmado, setContratoFirmado] = useState(false);
   const [cargandoContrato, setCargandoContrato] = useState(true);
+
+  const [datosContrato, setDatosContrato] = useState({
+    version_condiciones: "",
+    permanencia_anual: null,
+    periodicidad_pago: "",
+    descuento_anual_pct: 0,
+    descuento_compromiso_pct: 0,
+    duracion_meses: null,
+    fecha_fin: null,
+    precio_sin_descuento: null,
+  });
 
   const modalidades = [
     {
@@ -49,8 +61,6 @@ export default function EditarContrato() {
     },
   ];
 
-  // La duración del contrato es de 12 meses.
-  // La frecuencia de visitas nunca determina la fecha final.
   function calcularFechaFin(fechaInicio, meses = 12) {
     if (!fechaInicio) return null;
 
@@ -83,10 +93,20 @@ export default function EditarContrato() {
       mesFinal + 1,
       0
     ).getDate();
+
     const diaFinal = Math.min(dia, ultimoDia);
 
     return `${anioFinal}-${String(mesFinal + 1).padStart(2, "0")}-${String(diaFinal).padStart(2, "0")}`;
   }
+
+  const esContratoV6 =
+    datosContrato.version_condiciones ===
+    "CONTRATO_SERVICIOS_V6_2026-12-19";
+
+  const esCustodia = form.modalidad === "custodia_llaves";
+
+  const esContratoV6ConPermanencia =
+    esContratoV6 && datosContrato.permanencia_anual === true;
 
   useEffect(() => {
     cargarContrato();
@@ -95,11 +115,12 @@ export default function EditarContrato() {
 
   async function cargarContrato() {
     setCargandoContrato(true);
+    setMensaje("");
 
     const { data, error } = await supabase
       .from("contratos")
       .select(
-        "fecha_inicio, precio, notas, frecuencia, tecnico_id, modalidad, estado, firma_url, firma_cliente, firma, firmado_en, fecha_firma, aceptacion_contrato"
+        "fecha_inicio, fecha_fin, duracion_meses, precio, precio_sin_descuento, notas, frecuencia, tecnico_id, modalidad, estado, firma_url, firma_cliente, firma, firmado_en, fecha_firma, aceptacion_contrato, version_condiciones, permanencia_anual, periodicidad_pago, descuento_anual_pct, descuento_compromiso_pct"
       )
       .eq("id", id)
       .single();
@@ -113,6 +134,7 @@ export default function EditarContrato() {
 
     if (data) {
       const estado = String(data.estado || "").toLowerCase().trim();
+
       const firmado = Boolean(
         data.aceptacion_contrato === true ||
         data.firma_url ||
@@ -120,13 +142,35 @@ export default function EditarContrato() {
         data.firma ||
         data.firmado_en ||
         data.fecha_firma ||
-        ["firmado", "firmado_cliente", "enviado_al_admin", "activo", "completado"].includes(estado)
+        [
+          "firmado",
+          "firmado_cliente",
+          "enviado_al_admin",
+          "activo",
+          "completado",
+        ].includes(estado)
       );
+
       setContratoFirmado(firmado);
 
       if (firmado) {
-        setMensaje("Este contrato ya está firmado. Sus condiciones y evidencias están protegidas. No edites este documento: cualquier cambio debe formalizarse mediante una adenda con aceptación separada.");
+        setMensaje(
+          "Este contrato ya está firmado. Sus condiciones y evidencias están protegidas. No edites este documento: cualquier cambio debe formalizarse mediante una adenda con aceptación separada."
+        );
       }
+
+      setDatosContrato({
+        version_condiciones: data.version_condiciones || "",
+        permanencia_anual: data.permanencia_anual,
+        periodicidad_pago: data.periodicidad_pago || "",
+        descuento_anual_pct: Number(data.descuento_anual_pct || 0),
+        descuento_compromiso_pct: Number(
+          data.descuento_compromiso_pct || 0
+        ),
+        duracion_meses: data.duracion_meses ?? null,
+        fecha_fin: data.fecha_fin || null,
+        precio_sin_descuento: data.precio_sin_descuento ?? null,
+      });
 
       setForm({
         fecha_inicio: data.fecha_inicio || "",
@@ -157,6 +201,8 @@ export default function EditarContrato() {
   }
 
   function seleccionarModalidad(modalidadId) {
+    if (esContratoV6) return;
+
     const modalidadSeleccionada = modalidades.find(
       (modalidad) => modalidad.id === modalidadId
     );
@@ -180,7 +226,9 @@ export default function EditarContrato() {
     if (procesando) return;
 
     if (contratoFirmado) {
-      setMensaje("No se pueden modificar directamente las condiciones de un contrato firmado. Debe formalizarse una adenda independiente y aceptada por el cliente.");
+      setMensaje(
+        "No se pueden modificar directamente las condiciones de un contrato firmado. Debe formalizarse una adenda independiente y aceptada por el cliente."
+      );
       return;
     }
 
@@ -191,69 +239,93 @@ export default function EditarContrato() {
       return;
     }
 
-    const precio = Number(form.precio);
-
-    if (
-      form.precio === "" ||
-      !Number.isFinite(precio) ||
-      precio <= 0
-    ) {
-      setMensaje("Introduce un precio válido");
-      return;
-    }
-
-    if (!form.modalidad) {
-      setMensaje("Selecciona una modalidad");
-      return;
-    }
-
     if (!form.tecnico_id) {
       setMensaje("Selecciona un técnico");
       return;
     }
 
-    const esCustodia = form.modalidad === "custodia_llaves";
+    const esCustodiaActual = form.modalidad === "custodia_llaves";
 
-    if (
-      !esCustodia &&
-      (
-        form.frecuencia === "" ||
-        !Number.isFinite(Number(form.frecuencia)) ||
-        Number(form.frecuencia) <= 0
-      )
-    ) {
-      setMensaje(
-        "Indica una frecuencia de visitas válida para esta modalidad"
-      );
+    if (!form.modalidad) {
+      setMensaje("No se ha podido identificar la modalidad del contrato");
       return;
     }
 
-    const fechaFin = calcularFechaFin(form.fecha_inicio, 12);
+    let fechaFin;
+    let duracionMeses;
 
-    if (!fechaFin) {
-      setMensaje("No se pudo calcular la fecha final del contrato");
-      return;
+    if (esContratoV6) {
+      // En V6 no se modifican las condiciones económicas.
+      // Solo se recalcula la fecha final cuando existe permanencia.
+      if (esContratoV6ConPermanencia) {
+        fechaFin = calcularFechaFin(form.fecha_inicio, 12);
+        duracionMeses = 12;
+
+        if (!fechaFin) {
+          setMensaje("No se pudo calcular la fecha final del contrato");
+          return;
+        }
+      } else {
+        fechaFin = null;
+        duracionMeses = null;
+      }
+    } else {
+      const precio = Number(form.precio);
+
+      if (
+        form.precio === "" ||
+        !Number.isFinite(precio) ||
+        precio <= 0
+      ) {
+        setMensaje("Introduce un precio válido");
+        return;
+      }
+
+      if (
+        !esCustodiaActual &&
+        (
+          form.frecuencia === "" ||
+          !Number.isFinite(Number(form.frecuencia)) ||
+          Number(form.frecuencia) <= 0
+        )
+      ) {
+        setMensaje(
+          "Indica una frecuencia de visitas válida para esta modalidad"
+        );
+        return;
+      }
+
+      fechaFin = calcularFechaFin(form.fecha_inicio, 12);
+      duracionMeses = 12;
+
+      if (!fechaFin) {
+        setMensaje("No se pudo calcular la fecha final del contrato");
+        return;
+      }
     }
 
     setProcesando(true);
 
     try {
-      // Actualizar únicamente contratos todavía no firmados.
-      // El contrato tiene un período inicial de 12 meses y pagos mensuales.
+      const actualizacion = {
+        fecha_inicio: form.fecha_inicio,
+        fecha_fin: fechaFin,
+        duracion_meses: duracionMeses,
+        notas: form.notas,
+        tecnico_id: String(form.tecnico_id),
+      };
+
+      if (!esContratoV6) {
+        actualizacion.precio = Number(form.precio);
+        actualizacion.frecuencia = esCustodiaActual
+          ? null
+          : Number(form.frecuencia);
+        actualizacion.modalidad = form.modalidad;
+      }
+
       const { error } = await supabase
         .from("contratos")
-        .update({
-          fecha_inicio: form.fecha_inicio,
-          fecha_fin: fechaFin,
-          duracion_meses: 12,
-          precio,
-          notas: form.notas,
-          frecuencia: esCustodia
-            ? null
-            : Number(form.frecuencia),
-          tecnico_id: String(form.tecnico_id),
-          modalidad: form.modalidad,
-        })
+        .update(actualizacion)
         .eq("id", id);
 
       if (error) {
@@ -264,8 +336,7 @@ export default function EditarContrato() {
 
       const contratoId = Number(id);
 
-      // Regenerar el PDF mediante la función ya desplegada.
-      // No se modifica pdf_url desde este archivo.
+      // Regenerar el PDF mediante la función desplegada.
       try {
         const { data: pdfData, error: pdfError } =
           await supabase.functions.invoke("contrato-pdf", {
@@ -286,8 +357,7 @@ export default function EditarContrato() {
       }
 
       // La custodia de llaves no incluye visitas ni inspecciones.
-      // Para el resto de modalidades se conserva el flujo existente.
-      if (!esCustodia) {
+      if (!esCustodiaActual) {
         try {
           const { error: inspeccionesError } =
             await supabase.functions.invoke(
@@ -332,7 +402,9 @@ export default function EditarContrato() {
       navigate("/contratos");
     } catch (error) {
       console.error("Error inesperado guardando contrato:", error);
-      setMensaje("Se produjo un error inesperado al guardar el contrato");
+      setMensaje(
+        "Se produjo un error inesperado al guardar el contrato"
+      );
     } finally {
       setProcesando(false);
     }
@@ -349,7 +421,8 @@ export default function EditarContrato() {
     boxSizing: "border-box",
   };
 
-  const esCustodia = form.modalidad === "custodia_llaves";
+  const controlesBloqueados =
+    contratoFirmado || cargandoContrato || procesando;
 
   return (
     <Menu>
@@ -418,7 +491,50 @@ export default function EditarContrato() {
             >
               <strong>Contrato firmado: edición bloqueada.</strong>
               <p style={{ margin: "8px 0 0" }}>
-                El documento firmado y sus condiciones originales deben conservarse. Para cambiar precio, modalidad, fechas o servicios se necesita una adenda con aceptación separada. Esta pantalla no crea adendas.
+                El documento firmado y sus condiciones originales deben
+                conservarse. Para cambiar precio, modalidad, fechas o
+                servicios se necesita una adenda con aceptación separada.
+                Esta pantalla no crea adendas.
+              </p>
+            </div>
+          )}
+
+          {esContratoV6 && (
+            <div
+              role="note"
+              style={{
+                padding: "14px",
+                marginBottom: "18px",
+                borderRadius: "10px",
+                background: "rgba(77,184,255,0.08)",
+                border: "1px solid rgba(77,184,255,0.3)",
+                color: "#b8dfff",
+                lineHeight: 1.6,
+              }}
+            >
+              <strong>Contrato V6: condiciones económicas protegidas.</strong>
+              <p style={{ margin: "8px 0 0" }}>
+                Esta pantalla permite modificar datos operativos, como
+                fechas, notas y técnico responsable. No permite cambiar la
+                modalidad, el precio, la periodicidad ni los descuentos.
+                Para modificar las condiciones económicas será necesaria
+                una nueva aceptación del cliente mediante el procedimiento
+                correspondiente.
+              </p>
+              <p style={{ margin: "8px 0 0" }}>
+                Modalidad: {form.modalidad || "No identificada"}
+                <br />
+                Facturación: {datosContrato.periodicidad_pago || "No indicada"}
+                <br />
+                Permanencia anual:{" "}
+                {datosContrato.permanencia_anual === true
+                  ? "Sí"
+                  : "No"}
+                <br />
+                Descuento anual: {datosContrato.descuento_anual_pct} %
+                <br />
+                Descuento por compromiso:{" "}
+                {datosContrato.descuento_compromiso_pct} %
               </p>
             </div>
           )}
@@ -427,7 +543,9 @@ export default function EditarContrato() {
 
           <select
             value={form.modalidad || ""}
-            disabled={contratoFirmado || cargandoContrato || procesando}
+            disabled={
+              controlesBloqueados || esContratoV6
+            }
             onChange={(e) => seleccionarModalidad(e.target.value)}
             style={inputStyle}
           >
@@ -444,7 +562,7 @@ export default function EditarContrato() {
 
           <input
             type="date"
-            disabled={contratoFirmado || cargandoContrato || procesando}
+            disabled={controlesBloqueados}
             value={form.fecha_inicio || ""}
             onChange={(e) =>
               setForm((prev) => ({
@@ -455,30 +573,64 @@ export default function EditarContrato() {
             style={inputStyle}
           />
 
-          <div
-            style={{
-              padding: "12px",
-              marginBottom: "18px",
-              borderRadius: "8px",
-              background: "rgba(77,184,255,0.08)",
-              border: "1px solid rgba(77,184,255,0.25)",
-              color: "#b8dfff",
-              lineHeight: "1.6",
-              fontSize: "14px",
-            }}
-          >
-            El contrato tiene un período inicial de 12 meses, con pagos
-            mensuales y renovación automática por períodos sucesivos de
-            12 meses si no se solicita la cancelación. El cliente puede
-            cancelar en cualquier momento con un mes de preaviso y sin
-            penalización por permanencia anual.
-          </div>
+          {esContratoV6 ? (
+            <div
+              style={{
+                padding: "12px",
+                marginBottom: "18px",
+                borderRadius: "8px",
+                background: "rgba(77,184,255,0.08)",
+                border: "1px solid rgba(77,184,255,0.25)",
+                color: "#b8dfff",
+                lineHeight: "1.6",
+                fontSize: "14px",
+              }}
+            >
+              {esContratoV6ConPermanencia ? (
+                <>
+                  Este contrato tiene una permanencia inicial de 12 meses.
+                  La fecha final se calcula a partir de la fecha de inicio.
+                  <br />
+                  Fecha final registrada:{" "}
+                  {datosContrato.fecha_fin || "Pendiente de cálculo"}
+                </>
+              ) : (
+                <>
+                  Este contrato no tiene permanencia anual. No se asignará
+                  una fecha de finalización por permanencia.
+                </>
+              )}
+            </div>
+          ) : (
+            <div
+              style={{
+                padding: "12px",
+                marginBottom: "18px",
+                borderRadius: "8px",
+                background: "rgba(77,184,255,0.08)",
+                border: "1px solid rgba(77,184,255,0.25)",
+                color: "#b8dfff",
+                lineHeight: "1.6",
+                fontSize: "14px",
+              }}
+            >
+              El contrato tiene un período inicial de 12 meses, con pagos
+              mensuales y renovación automática por períodos sucesivos de
+              12 meses si no se solicita la cancelación. El cliente puede
+              cancelar en cualquier momento con un mes de preaviso y sin
+              penalización por permanencia anual.
+            </div>
+          )}
 
-          <label>Precio base (€):</label>
+          <label>
+            {esContratoV6
+              ? "Precio registrado (€):"
+              : "Precio base (€):"}
+          </label>
 
           <input
             type="number"
-            disabled={contratoFirmado || cargandoContrato || procesando}
+            disabled={controlesBloqueados || esContratoV6}
             min="0.01"
             step="0.01"
             value={form.precio ?? ""}
@@ -491,13 +643,28 @@ export default function EditarContrato() {
             style={inputStyle}
           />
 
+          {esContratoV6 && (
+            <p
+              style={{
+                marginTop: "-8px",
+                marginBottom: "18px",
+                color: "#9fb3c8",
+                fontSize: "13px",
+                lineHeight: "1.5",
+              }}
+            >
+              El precio está bloqueado para evitar que una edición
+              administrativa altere la cuota aceptada por el cliente.
+            </p>
+          )}
+
           {!esCustodia && (
             <>
               <label>Frecuencia de visitas (días):</label>
 
               <input
                 type="number"
-                disabled={contratoFirmado || cargandoContrato || procesando}
+                disabled={controlesBloqueados}
                 min="1"
                 step="1"
                 value={form.frecuencia ?? ""}
@@ -532,7 +699,7 @@ export default function EditarContrato() {
 
           <select
             value={form.tecnico_id || ""}
-            disabled={contratoFirmado || cargandoContrato || procesando}
+            disabled={controlesBloqueados}
             onChange={(e) =>
               setForm((prev) => ({
                 ...prev,
@@ -554,7 +721,7 @@ export default function EditarContrato() {
 
           <textarea
             value={form.notas || ""}
-            disabled={contratoFirmado || cargandoContrato || procesando}
+            disabled={controlesBloqueados}
             onChange={(e) =>
               setForm((prev) => ({
                 ...prev,
