@@ -11,7 +11,8 @@ const VERSIONES_CONTRATO_ADMITIDAS = new Set([
   "CONTRATO_SERVICIOS_V2_2026-11-06",
   "CONTRATO_SERVICIOS_V3_2026-11-12",
   "CONTRATO_SERVICIOS_V4_2026-11-22",
-  "CONTRATO_SERVICIOS_V5_2026-12-19"
+  "CONTRATO_SERVICIOS_V5_2026-12-19",
+  "CONTRATO_SERVICIOS_V6_2026-12-19"
 ]);
 
 const COLOR_DORADO = "#e0b034";
@@ -234,6 +235,25 @@ export default function ClienteContratoVer() {
 
     const esV4 = contrato?.version_condiciones === "CONTRATO_SERVICIOS_V4_2026-11-22";
     const esV5 = contrato?.version_condiciones === "CONTRATO_SERVICIOS_V5_2026-12-19";
+    const esV6 = contrato?.version_condiciones === "CONTRATO_SERVICIOS_V6_2026-12-19";
+    const modalidad = String(contrato?.modalidad || "").toLowerCase();
+    const periodicidad = String(contrato?.periodicidad_pago || "").toLowerCase();
+    const precioOrdinario = Number(contrato?.precio_sin_descuento);
+    const precioGuardado = Number(contrato?.precio);
+    const descuentoAnual = Number(contrato?.descuento_anual_pct ?? 0);
+    const descuentoCompromiso = Number(contrato?.descuento_compromiso_pct ?? 0);
+    const duracion = contrato?.duracion_meses;
+    const fechaFin = contrato?.fecha_fin;
+    const precioOrdinarioValido = Number.isFinite(precioOrdinario) && precioOrdinario > 0;
+    const precioGuardadoValido = Number.isFinite(precioGuardado) && precioGuardado > 0;
+    const custodia = modalidad === "custodia_llaves";
+    const mantenimiento = ["basico", "standard", "premium"].includes(modalidad);
+    const v6Flexible = mantenimiento && periodicidad === "mensual" && contrato?.permanencia_anual === false && descuentoAnual === 0 && duracion == null && fechaFin == null && Math.abs(precioGuardado-precioOrdinario)<=0.02;
+    const v6AnualMensual = mantenimiento && periodicidad === "mensual" && contrato?.permanencia_anual === true && descuentoAnual === 10 && Number(duracion) === 12 && Boolean(fechaFin) && Math.abs(precioGuardado-Number((precioOrdinario*0.9).toFixed(2)))<=0.02;
+    const v6AnualAnticipado = mantenimiento && periodicidad === "anual" && contrato?.permanencia_anual === true && descuentoAnual === 10 && Number(duracion) === 12 && Boolean(fechaFin) && Math.abs(precioGuardado-precioOrdinario)<=0.02;
+    const v6CustodiaMensual = custodia && periodicidad === "mensual" && contrato?.permanencia_anual === false && descuentoAnual === 0 && duracion == null && fechaFin == null && Math.abs(precioGuardado-precioOrdinario)<=0.02;
+    const v6CustodiaAnual = custodia && periodicidad === "anual" && contrato?.permanencia_anual === true && descuentoAnual === 0 && Number(duracion) === 12 && Boolean(fechaFin) && Math.abs(precioGuardado-precioOrdinario)<=0.02;
+    const esV6Coherente = esV6 && precioOrdinarioValido && precioGuardadoValido && descuentoCompromiso === 0 && (v6Flexible || v6AnualMensual || v6AnualAnticipado || v6CustodiaMensual || v6CustodiaAnual);
 
     const esV4Coherente = esV4 &&
       String(contrato?.periodicidad_pago || "").toLowerCase() === "mensual" &&
@@ -278,14 +298,10 @@ export default function ClienteContratoVer() {
     const aceptacionPagoValida = esV4
       ? esV4Coherente
       : esV5
-        ? esV5Coherente &&
-          contrato?.renovacion_automatica === true &&
-          Boolean(contrato?.renovacion_aceptada_en)
-        : contrato?.renovacion_automatica === true &&
-          Boolean(contrato?.renovacion_aceptada_en) &&
-          VERSIONES_CONTRATO_ADMITIDAS.has(
-            String(contrato?.version_condiciones || "")
-          );
+        ? esV5Coherente && contrato?.renovacion_automatica === true && Boolean(contrato?.renovacion_aceptada_en)
+        : esV6
+          ? esV6Coherente && contrato?.renovacion_automatica === true && Boolean(contrato?.renovacion_aceptada_en)
+          : contrato?.renovacion_automatica === true && Boolean(contrato?.renovacion_aceptada_en) && VERSIONES_CONTRATO_ADMITIDAS.has(String(contrato?.version_condiciones || ""));
 
     if (!aceptacionPagoValida) {
       alert(
@@ -523,6 +539,12 @@ export default function ClienteContratoVer() {
     contrato.version_condiciones === "CONTRATO_SERVICIOS_V4_2026-11-22";
   const esContratoV5 =
     contrato.version_condiciones === "CONTRATO_SERVICIOS_V5_2026-12-19";
+  const esContratoV6 = contrato.version_condiciones === "CONTRATO_SERVICIOS_V6_2026-12-19";
+  const esCustodiaV6 = esContratoV6 && contrato.modalidad === "custodia_llaves";
+  const esCompromisoMensualV6 = esContratoV6 && periodicidadPago === "mensual" && contrato.permanencia_anual === true && !esCustodiaV6;
+  const esAnualAnticipadoV6 = esContratoV6 && periodicidadPago === "anual";
+  const descuentoAnualV6 = Number(contrato.descuento_anual_pct ?? 0);
+  const precioOrdinarioV6 = Number(contrato.precio_sin_descuento);
 
   const esCompromisoAnualV4 =
     esContratoV4 && contrato.permanencia_anual === true;
@@ -576,15 +598,14 @@ export default function ClienteContratoVer() {
       )
     );
 
-  const puedePagarContrato = esContratoV4
-    ? modalidadV4Coherente
-    : esContratoV5
-      ? modalidadV5Coherente &&
-        contrato.renovacion_automatica === true &&
-        Boolean(contrato.renovacion_aceptada_en)
-      : contrato.renovacion_automatica === true &&
-        Boolean(contrato.renovacion_aceptada_en) &&
-        versionContratoAdmitida;
+  const modalidadV6Coherente = esContratoV6 && Number.isFinite(precioOrdinarioV6) && precioOrdinarioV6 > 0 && Number(contrato.descuento_compromiso_pct ?? 0) === 0 && (
+    (!esCustodiaV6 && ["basico","standard","premium"].includes(String(contrato.modalidad || "")) && periodicidadPago === "mensual" && contrato.permanencia_anual === false && descuentoAnualV6 === 0 && contrato.duracion_meses == null && contrato.fecha_fin == null && Math.abs(precioBase-precioOrdinarioV6)<=0.02) ||
+    (!esCustodiaV6 && ["basico","standard","premium"].includes(String(contrato.modalidad || "")) && periodicidadPago === "mensual" && contrato.permanencia_anual === true && descuentoAnualV6 === 10 && Number(contrato.duracion_meses)===12 && Boolean(contrato.fecha_fin) && Math.abs(precioBase-Number((precioOrdinarioV6*0.9).toFixed(2)))<=0.02) ||
+    (!esCustodiaV6 && ["basico","standard","premium"].includes(String(contrato.modalidad || "")) && periodicidadPago === "anual" && contrato.permanencia_anual === true && descuentoAnualV6 === 10 && Number(contrato.duracion_meses)===12 && Boolean(contrato.fecha_fin) && Math.abs(precioBase-precioOrdinarioV6)<=0.02) ||
+    (esCustodiaV6 && periodicidadPago === "mensual" && contrato.permanencia_anual === false && descuentoAnualV6 === 0 && contrato.duracion_meses == null && contrato.fecha_fin == null && Math.abs(precioBase-precioOrdinarioV6)<=0.02) ||
+    (esCustodiaV6 && periodicidadPago === "anual" && contrato.permanencia_anual === true && descuentoAnualV6 === 0 && Number(contrato.duracion_meses)===12 && Boolean(contrato.fecha_fin) && Math.abs(precioBase-precioOrdinarioV6)<=0.02)
+  );
+  const puedePagarContrato = esContratoV4 ? modalidadV4Coherente : esContratoV5 ? modalidadV5Coherente && contrato.renovacion_automatica === true && Boolean(contrato.renovacion_aceptada_en) : esContratoV6 ? modalidadV6Coherente && contrato.renovacion_automatica === true && Boolean(contrato.renovacion_aceptada_en) : contrato.renovacion_automatica === true && Boolean(contrato.renovacion_aceptada_en) && versionContratoAdmitida;
 
   const formatoEuro = (valor) =>
     Number.isFinite(valor) ? `${valor.toFixed(2)} €` : "—";
@@ -725,7 +746,7 @@ export default function ClienteContratoVer() {
             </div>
           </div>
 
-          {!esContratoV4 && esFacturacionAnual && (
+          {!esContratoV4 && !esContratoV6 && esFacturacionAnual && (
             <div
               style={{
                 marginTop: "16px",
@@ -781,7 +802,31 @@ export default function ClienteContratoVer() {
             {contrato.fecha_inicio || "—"}
           </p>
 
-          {esContratoV5 ? (
+          {esContratoV6 ? (
+            <div style={{ marginTop: "14px", marginBottom: "16px", padding: "14px", borderRadius: "10px", border: "1px solid rgba(56,189,248,0.35)", background: "rgba(56,189,248,0.08)", lineHeight: 1.6 }}>
+              <h4 style={{ margin: "0 0 10px", color: "#7dd3fc" }}>Condiciones de pago y duración</h4>
+              <p style={{ margin: "6px 0" }}><strong>Modalidad:</strong>{" "}{esCustodiaV6 ? (periodicidadPago === "anual" ? "Custodia de llaves — pago anual anticipado" : "Custodia de llaves — pago mensual") : esAnualAnticipadoV6 ? "Mantenimiento — anual anticipado de 12 meses" : esCompromisoMensualV6 ? "Mantenimiento — compromiso inicial de 12 meses con cobro mensual" : "Mantenimiento — mensual flexible"}</p>
+              <p style={{ margin: "6px 0" }}><strong>Precio ordinario mensual sin IVA:</strong>{" "}{formatoEuro(precioOrdinarioV6)}</p>
+              <p style={{ margin: "6px 0" }}><strong>Descuento:</strong>{" "}{descuentoAnualV6.toFixed(0)} %</p>
+              {esCompromisoMensualV6 ? <>
+                <p style={{ margin: "6px 0" }}><strong>Cuota mensual descontada sin IVA:</strong>{" "}{formatoEuro(precioBase)}</p>
+                <p style={{ margin: "6px 0" }}><strong>Total mensual con IVA:</strong>{" "}{formatoEuro(totalGuardado)}</p>
+                <p style={{ margin: "6px 0" }}><strong>Fin del compromiso inicial:</strong>{" "}{contrato.fecha_fin || "—"}</p>
+                <p style={{ margin: "6px 0" }}>Se factura mensualmente durante el compromiso inicial de 12 meses. La renovación y la baja se rigen por las condiciones aceptadas en el contrato.</p>
+                <p style={{ margin: "6px 0", fontSize: "13px", color: "#cbd5e1" }}>Cualquier compensación por una baja anticipada solo podrá referirse al descuento efectivamente disfrutado, si está legalmente permitida y debidamente justificada. No se carga automáticamente desde esta pantalla.</p>
+              </> : esAnualAnticipadoV6 ? <>
+                <p style={{ margin: "6px 0" }}><strong>Base anual de facturación:</strong>{" "}{formatoEuro(baseFacturacion)}</p>
+                <p style={{ margin: "6px 0" }}><strong>IVA anual:</strong>{" "}{formatoEuro(ivaFacturacion)}</p>
+                <p style={{ margin: "6px 0", fontWeight: "700", color: "#7dd3fc" }}><strong>Total anual a pagar ahora:</strong>{" "}{formatoEuro(totalFacturacion)}</p>
+                <p style={{ margin: "6px 0" }}><strong>Fin del período inicial:</strong>{" "}{contrato.fecha_fin || "—"}</p>
+                <p style={{ margin: "6px 0" }}>{esCustodiaV6 ? "La custodia se paga por adelantado por períodos de 12 meses, sin descuento." : "El mantenimiento se paga por adelantado por 12 meses, con un descuento del 10% sobre las doce mensualidades antes de IVA."} La renovación es anual; solicita la baja con al menos un mes de preaviso antes de la renovación.</p>
+              </> : <>
+                <p style={{ margin: "6px 0" }}><strong>Cuota mensual sin IVA:</strong>{" "}{formatoEuro(precioBase)}</p>
+                <p style={{ margin: "6px 0" }}><strong>Total mensual con IVA:</strong>{" "}{formatoEuro(totalGuardado)}</p>
+                <p style={{ margin: "6px 0" }}>Servicio mensual sin permanencia ni descuento. Puedes solicitar la baja con un mes de preaviso, sin perjuicio de tus derechos legales.</p>
+              </>}
+            </div>
+          ) : esContratoV5 ? (
             <div
               style={{
                 marginTop: "14px",
@@ -920,7 +965,7 @@ export default function ClienteContratoVer() {
 
           {!esContratoV4 && (
             <p style={{ margin: "6px 0" }}>
-              <strong>{esContratoV5 && periodicidadPago === "mensual" ? "Renovación automática mensual" : "Renovación automática anual"}:</strong>{" "}
+              <strong>{(esContratoV5 || esContratoV6) && periodicidadPago === "mensual" ? "Renovación automática mensual" : "Renovación automática anual"}:</strong>{" "}
               {contrato.renovacion_automatica === true &&
               contrato.renovacion_aceptada_en
                 ? "Aceptada y registrada"
