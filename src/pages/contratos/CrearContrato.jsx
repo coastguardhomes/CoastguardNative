@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from "react";
 import Menu from "../../layouts/Menu";
 import { supabase } from "../../lib/supabase";
@@ -22,7 +21,7 @@ export default function CrearContrato() {
     notas: "",
     frecuencia: "",
     modalidad: "",
-    tipo_compromiso: "flexible",
+    periodicidad_pago: "mensual",
     dni: "",
   });
 
@@ -223,6 +222,7 @@ export default function CrearContrato() {
       return {
         ...prev,
         modalidad: modalidadId,
+        periodicidad_pago: esCustodia ? "mensual" : prev.periodicidad_pago,
         frecuencia: esCustodia ? "" : mod.frecuencia,
         precio_modalidad: precioModalidad,
         precio_vivienda: precioVivienda,
@@ -260,10 +260,10 @@ export default function CrearContrato() {
     }
 
     if (
-      form.tipo_compromiso !== "flexible" &&
-      form.tipo_compromiso !== "anual"
+      form.periodicidad_pago !== "mensual" &&
+      form.periodicidad_pago !== "anual"
     ) {
-      setMensaje("Selecciona una modalidad de compromiso válida.");
+      setMensaje("Selecciona una forma de pago válida.");
       return;
     }
 
@@ -320,12 +320,14 @@ export default function CrearContrato() {
       (precioModalidad + suplementoVivienda).toFixed(2)
     );
 
-    const descuentoCompromisoPct =
-      form.tipo_compromiso === "anual" ? 10 : 0;
+    const esPagoAnual =
+      form.periodicidad_pago === "anual" &&
+      form.modalidad !== "custodia_llaves";
+    const descuentoAnualPct = esPagoAnual ? 10 : 0;
 
-    const precioBase = Number(
-      (precioOrdinario * (1 - descuentoCompromisoPct / 100)).toFixed(2)
-    );
+    // El precio almacenado en el contrato siempre es la cuota mensual ordinaria.
+    // PostgreSQL calcula el total anual aplicando el 10% a las doce mensualidades.
+    const precioBase = precioOrdinario;
 
     if (
       !Number.isFinite(precioBase) ||
@@ -339,16 +341,13 @@ export default function CrearContrato() {
 
     const importes = calcularImportes(precioBase);
 
-    // La modalidad flexible no tiene fecha de vencimiento ni duración
-    // contractual cerrada. Solo el compromiso anual termina a los 12 meses.
-    const esCompromisoAnual = form.tipo_compromiso === "anual";
-    const fechaFinContrato = esCompromisoAnual
+    const fechaFinContrato = esPagoAnual
       ? calcularFechaFin(form.fecha_inicio, 12)
       : null;
 
-    if (esCompromisoAnual && !fechaFinContrato) {
+    if (esPagoAnual && !fechaFinContrato) {
       setMensaje(
-        "No se pudo calcular la fecha de finalización del compromiso anual."
+        "No se pudo calcular la fecha de finalización del pago anual."
       );
       return;
     }
@@ -393,23 +392,23 @@ export default function CrearContrato() {
             frecuencia: frecuenciaContrato,
             modalidad: form.modalidad,
             estado: "pendiente",
-            duracion_meses: esCompromisoAnual ? 12 : null,
+            duracion_meses: esPagoAnual ? 12 : null,
 
-            // Las dos modalidades nuevas se cobran mensualmente.
-            periodicidad_pago: "mensual",
-            descuento_anual_pct: 0,
+            periodicidad_pago: esPagoAnual ? "anual" : "mensual",
+            descuento_anual_pct: descuentoAnualPct,
 
-            // Datos separados del compromiso y del precio ordinario.
-            permanencia_anual: form.tipo_compromiso === "anual",
+            // El pago anual es prepago de doce meses, no un descuento mensual
+            // por permanencia. Se conserva el precio ordinario como referencia.
+            permanencia_anual: esPagoAnual,
             precio_sin_descuento: precioOrdinario,
-            descuento_compromiso_pct: descuentoCompromisoPct,
+            descuento_compromiso_pct: 0,
 
             // No se fija una penalización arbitraria.
             // Se documentará cuando exista una base jurídica y económica válida.
             compensacion_baja_eur: null,
             compensacion_baja_motivo: null,
 
-            version_condiciones: "CONTRATO_SERVICIOS_V4_2026-11-22",
+            version_condiciones: "CONTRATO_SERVICIOS_V5_2026-12-19",
           },
         ])
         .select("*")
@@ -421,7 +420,7 @@ export default function CrearContrato() {
       contratoCreadoId = contratoId;
 
       // Las columnas *_facturacion son calculadas por PostgreSQL.
-      // Como periodicidad_pago siempre es mensual, devuelven el importe mensual.
+      // Devuelven una cuota mensual o el total de doce meses con descuento anual.
       const baseFactura = Number(data.precio_facturacion);
       const ivaFactura = Number(data.iva_facturacion);
       const totalFactura = Number(data.precio_total_facturacion);
@@ -457,8 +456,8 @@ export default function CrearContrato() {
               (form.modalidad === "custodia_llaves"
                 ? "Custodia de llaves"
                 : "Servicio de mantenimiento") +
-              (form.tipo_compromiso === "anual"
-                ? " - mensual con compromiso de 12 meses y 10% de descuento"
+              (esPagoAnual
+                ? " - anualidad anticipada de 12 meses con 10% de descuento"
                 : " - mensual flexible sin permanencia"),
             base: baseFactura,
             iva: ivaFactura,
@@ -568,15 +567,19 @@ export default function CrearContrato() {
     : Number(form.precio_vivienda || 0);
 
   const precioOrdinarioActual = Number(form.precio || 0);
-
-  const descuentoCompromisoActual =
-    form.tipo_compromiso === "anual" ? 10 : 0;
-
-  const precioConDescuentoActual = Number(
-    (precioOrdinarioActual * (1 - descuentoCompromisoActual / 100)).toFixed(2)
-  );
-
-  const importesConDescuento = calcularImportes(precioConDescuentoActual);
+  const esPagoAnualActual =
+    form.periodicidad_pago === "anual" && !esCustodia;
+  const descuentoAnualActual = esPagoAnualActual ? 10 : 0;
+  const importesMensuales = calcularImportes(precioOrdinarioActual);
+  const basePeriodo = Number((
+    precioOrdinarioActual * (esPagoAnualActual ? 12 : 1) *
+    (1 - descuentoAnualActual / 100)
+  ).toFixed(2));
+  const ivaPeriodo = Number((
+    importesMensuales.iva * (esPagoAnualActual ? 12 : 1) *
+    (1 - descuentoAnualActual / 100)
+  ).toFixed(2));
+  const totalPeriodo = Number((basePeriodo + ivaPeriodo).toFixed(2));
 
   return (
     <Menu>
@@ -755,23 +758,23 @@ export default function CrearContrato() {
             ))}
           </select>
 
-          <label style={labelStyle}>Modalidad de pago y compromiso:</label>
+          <label style={labelStyle}>Forma de pago:</label>
 
           <select
-            value={form.tipo_compromiso}
+            value={form.periodicidad_pago}
             onChange={(e) =>
               setForm((prev) => ({
                 ...prev,
-                tipo_compromiso: e.target.value === "anual" ? "anual" : "flexible",
+                periodicidad_pago: e.target.value === "anual" ? "anual" : "mensual",
               }))
             }
             style={inputStyle}
           >
-            <option value="flexible">
-              Mensual flexible — sin permanencia y sin descuento
+            <option value="mensual">
+              Mensual flexible — se paga cada mes, sin permanencia ni descuento
             </option>
-            <option value="anual">
-              Mensual con compromiso de 12 meses — 10% de descuento
+            <option value="anual" disabled={esCustodia}>
+              Anual anticipado — un único pago de 12 meses con 10% de descuento
             </option>
           </select>
 
@@ -801,12 +804,11 @@ export default function CrearContrato() {
               fontSize: "14px",
             }}
           >
-            Ambas modalidades se cobran mensualmente. La modalidad flexible
-            no tiene permanencia y permite solicitar la baja con un mes de
-            preaviso. La modalidad con compromiso ofrece un 10% de descuento
-            a cambio de una permanencia inicial de 12 meses. Las condiciones
-            de cancelación y cualquier compensación legalmente procedente
-            deben constar expresamente en el contrato firmado.
+            El pago mensual es flexible, sin permanencia y sin descuento.
+            El pago anual se cobra por adelantado en un único cargo por los
+            doce meses e incluye un descuento del 10%. La cancelación anual
+            debe solicitarse al menos un mes antes de la renovación. Los
+            derechos legales de desistimiento y resolución se mantienen.
           </div>
 
           <label style={labelStyle}>
@@ -847,16 +849,26 @@ export default function CrearContrato() {
             )}
 
             <div>
-              Descuento mensual por compromiso: {descuentoCompromisoActual.toFixed(0)}%
+              Descuento anual: {descuentoAnualActual.toFixed(0)}%
             </div>
 
             <div>
-              Base mensual después del descuento: {importesConDescuento.base.toFixed(2)} €
+              Base mensual ordinaria: {importesMensuales.base.toFixed(2)} €
+            </div>
+            <div>
+              IVA mensual ordinario (21%): {importesMensuales.iva.toFixed(2)} €
             </div>
 
-            <div>
-              IVA mensual después del descuento (21%): {importesConDescuento.iva.toFixed(2)} €
-            </div>
+            {esPagoAnualActual && (
+              <>
+                <div>
+                  Base anual después del descuento: {basePeriodo.toFixed(2)} €
+                </div>
+                <div>
+                  IVA anual después del descuento: {ivaPeriodo.toFixed(2)} €
+                </div>
+              </>
+            )}
 
             <div
               style={{
@@ -865,7 +877,9 @@ export default function CrearContrato() {
                 fontWeight: "700",
               }}
             >
-              Total mensual con IVA: {importesConDescuento.total.toFixed(2)} €
+              {esPagoAnualActual
+                ? `Total anual con IVA, pago por adelantado: ${totalPeriodo.toFixed(2)} €`
+                : `Total mensual con IVA: ${totalPeriodo.toFixed(2)} €`}
             </div>
           </div>
 
