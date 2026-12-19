@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from "react";
 import Menu from "../../layouts/Menu";
 import { supabase } from "../../lib/supabase";
@@ -22,6 +23,7 @@ export default function CrearContrato() {
     frecuencia: "",
     modalidad: "",
     periodicidad_pago: "mensual",
+    plan_pago: "mensual_flexible",
     dni: "",
   });
 
@@ -222,7 +224,16 @@ export default function CrearContrato() {
       return {
         ...prev,
         modalidad: modalidadId,
-        periodicidad_pago: esCustodia ? "mensual" : prev.periodicidad_pago,
+        plan_pago: esCustodia
+          ? "custodia_mensual"
+          : String(prev.plan_pago || "").startsWith("custodia_")
+            ? "mensual_flexible"
+            : prev.plan_pago,
+        periodicidad_pago: esCustodia
+          ? "mensual"
+          : String(prev.plan_pago || "").startsWith("custodia_")
+            ? "mensual"
+            : prev.periodicidad_pago,
         frecuencia: esCustodia ? "" : mod.frecuencia,
         precio_modalidad: precioModalidad,
         precio_vivienda: precioVivienda,
@@ -259,11 +270,13 @@ export default function CrearContrato() {
       return;
     }
 
-    if (
-      form.periodicidad_pago !== "mensual" &&
-      form.periodicidad_pago !== "anual"
-    ) {
-      setMensaje("Selecciona una forma de pago válida.");
+    const esCustodia = form.modalidad === "custodia_llaves";
+    const planesValidos = esCustodia
+      ? ["custodia_mensual", "custodia_anual"]
+      : ["mensual_flexible", "anual_mensual", "anual_anticipado"];
+
+    if (!planesValidos.includes(form.plan_pago)) {
+      setMensaje("Selecciona una forma de pago válida para esta modalidad.");
       return;
     }
 
@@ -321,13 +334,19 @@ export default function CrearContrato() {
     );
 
     const esPagoAnual =
-      form.periodicidad_pago === "anual" &&
-      form.modalidad !== "custodia_llaves";
-    const descuentoAnualPct = esPagoAnual ? 10 : 0;
+      form.plan_pago === "anual_anticipado" ||
+      form.plan_pago === "custodia_anual";
+    const esAnualMensual = form.plan_pago === "anual_mensual";
+    const esCompromisoAnual = esPagoAnual || esAnualMensual;
+    const descuentoAnualPct =
+      !esCustodia && esCompromisoAnual ? 10 : 0;
 
-    // El precio almacenado en el contrato siempre es la cuota mensual ordinaria.
-    // PostgreSQL calcula el total anual aplicando el 10% a las doce mensualidades.
-    const precioBase = precioOrdinario;
+    // Para el anual con cobro mensual, el precio que se factura cada mes
+    // ya incorpora el descuento del 10%. Se conserva el precio ordinario
+    // en precio_sin_descuento para poder identificar el descuento concedido.
+    const precioBase = esAnualMensual
+      ? Number((precioOrdinario * 0.9).toFixed(2))
+      : precioOrdinario;
 
     if (
       !Number.isFinite(precioBase) ||
@@ -341,11 +360,11 @@ export default function CrearContrato() {
 
     const importes = calcularImportes(precioBase);
 
-    const fechaFinContrato = esPagoAnual
+    const fechaFinContrato = esCompromisoAnual
       ? calcularFechaFin(form.fecha_inicio, 12)
       : null;
 
-    if (esPagoAnual && !fechaFinContrato) {
+    if (esCompromisoAnual && !fechaFinContrato) {
       setMensaje(
         "No se pudo calcular la fecha de finalización del pago anual."
       );
@@ -392,14 +411,12 @@ export default function CrearContrato() {
             frecuencia: frecuenciaContrato,
             modalidad: form.modalidad,
             estado: "pendiente",
-            duracion_meses: esPagoAnual ? 12 : null,
+            duracion_meses: esCompromisoAnual ? 12 : null,
 
             periodicidad_pago: esPagoAnual ? "anual" : "mensual",
             descuento_anual_pct: descuentoAnualPct,
 
-            // El pago anual es prepago de doce meses, no un descuento mensual
-            // por permanencia. Se conserva el precio ordinario como referencia.
-            permanencia_anual: esPagoAnual,
+            permanencia_anual: esCompromisoAnual,
             precio_sin_descuento: precioOrdinario,
             descuento_compromiso_pct: 0,
 
@@ -408,7 +425,7 @@ export default function CrearContrato() {
             compensacion_baja_eur: null,
             compensacion_baja_motivo: null,
 
-            version_condiciones: "CONTRATO_SERVICIOS_V5_2026-12-19",
+            version_condiciones: "CONTRATO_SERVICIOS_V6_2026-12-19",
           },
         ])
         .select("*")
@@ -457,8 +474,14 @@ export default function CrearContrato() {
                 ? "Custodia de llaves"
                 : "Servicio de mantenimiento") +
               (esPagoAnual
-                ? " - anualidad anticipada de 12 meses con 10% de descuento"
-                : " - mensual flexible sin permanencia"),
+                ? (esCustodia
+                  ? " - custodia anual anticipada sin descuento"
+                  : " - anualidad anticipada de 12 meses con 10% de descuento")
+                : esAnualMensual
+                  ? " - compromiso anual de 12 meses con cobro mensual y 10% de descuento"
+                  : esCustodia
+                    ? " - custodia mensual sin descuento"
+                    : " - mensual flexible sin permanencia"),
             base: baseFactura,
             iva: ivaFactura,
             total: totalFactura,
@@ -568,16 +591,28 @@ export default function CrearContrato() {
 
   const precioOrdinarioActual = Number(form.precio || 0);
   const esPagoAnualActual =
-    form.periodicidad_pago === "anual" && !esCustodia;
-  const descuentoAnualActual = esPagoAnualActual ? 10 : 0;
-  const importesMensuales = calcularImportes(precioOrdinarioActual);
+    form.plan_pago === "anual_anticipado" ||
+    form.plan_pago === "custodia_anual";
+  const esAnualMensualActual = form.plan_pago === "anual_mensual";
+  const descuentoAnualActual =
+    !esCustodia && (esPagoAnualActual || esAnualMensualActual) ? 10 : 0;
+  const precioMensualFacturadoActual = esAnualMensualActual
+    ? Number((precioOrdinarioActual * 0.9).toFixed(2))
+    : precioOrdinarioActual;
+  const importesMensualesOrdinarios = calcularImportes(precioOrdinarioActual);
+  const importesMensuales = calcularImportes(precioMensualFacturadoActual);
+  const factorDescuentoPeriodo = esPagoAnualActual
+    ? 1 - descuentoAnualActual / 100
+    : 1;
   const basePeriodo = Number((
-    precioOrdinarioActual * (esPagoAnualActual ? 12 : 1) *
-    (1 - descuentoAnualActual / 100)
+    precioMensualFacturadoActual *
+    (esPagoAnualActual ? 12 : 1) *
+    factorDescuentoPeriodo
   ).toFixed(2));
   const ivaPeriodo = Number((
-    importesMensuales.iva * (esPagoAnualActual ? 12 : 1) *
-    (1 - descuentoAnualActual / 100)
+    importesMensuales.iva *
+    (esPagoAnualActual ? 12 : 1) *
+    factorDescuentoPeriodo
   ).toFixed(2));
   const totalPeriodo = Number((basePeriodo + ivaPeriodo).toFixed(2));
 
@@ -761,21 +796,42 @@ export default function CrearContrato() {
           <label style={labelStyle}>Forma de pago:</label>
 
           <select
-            value={form.periodicidad_pago}
-            onChange={(e) =>
+            value={form.plan_pago}
+            onChange={(e) => {
+              const plan = e.target.value;
               setForm((prev) => ({
                 ...prev,
-                periodicidad_pago: e.target.value === "anual" ? "anual" : "mensual",
-              }))
-            }
+                plan_pago: plan,
+                periodicidad_pago:
+                  plan === "anual_anticipado" || plan === "custodia_anual"
+                    ? "anual"
+                    : "mensual",
+              }));
+            }}
             style={inputStyle}
           >
-            <option value="mensual">
-              Mensual flexible — se paga cada mes, sin permanencia ni descuento
-            </option>
-            <option value="anual" disabled={esCustodia}>
-              Anual anticipado — un único pago de 12 meses con 10% de descuento
-            </option>
+            {esCustodia ? (
+              <>
+                <option value="custodia_mensual">
+                  Custodia mensual — sin descuento
+                </option>
+                <option value="custodia_anual">
+                  Custodia anual — pago único de 12 meses, sin descuento
+                </option>
+              </>
+            ) : (
+              <>
+                <option value="mensual_flexible">
+                  Mensual flexible — sin permanencia ni descuento
+                </option>
+                <option value="anual_mensual">
+                  Anual con cobro mensual — compromiso de 12 meses y 10% de descuento
+                </option>
+                <option value="anual_anticipado">
+                  Anual anticipado — pago único de 12 meses y 10% de descuento
+                </option>
+              </>
+            )}
           </select>
 
           <label style={labelStyle}>Fecha de inicio:</label>
@@ -804,11 +860,9 @@ export default function CrearContrato() {
               fontSize: "14px",
             }}
           >
-            El pago mensual es flexible, sin permanencia y sin descuento.
-            El pago anual se cobra por adelantado en un único cargo por los
-            doce meses e incluye un descuento del 10%. La cancelación anual
-            debe solicitarse al menos un mes antes de la renovación. Los
-            derechos legales de desistimiento y resolución se mantienen.
+            {esCustodia
+              ? "La custodia puede pagarse mes a mes o mediante un único pago anual anticipado. No se aplica descuento en ninguna de las dos opciones."
+              : "Puedes elegir mensual flexible sin descuento, anual con cobro mensual y compromiso de 12 meses con 10% de descuento, o anual con pago único anticipado y 10% de descuento. Se mantienen los derechos legales de desistimiento y resolución."}
           </div>
 
           <label style={labelStyle}>
@@ -853,12 +907,22 @@ export default function CrearContrato() {
             </div>
 
             <div>
-              Base mensual ordinaria: {importesMensuales.base.toFixed(2)} €
+              Base mensual ordinaria: {importesMensualesOrdinarios.base.toFixed(2)} €
             </div>
             <div>
-              IVA mensual ordinario (21%): {importesMensuales.iva.toFixed(2)} €
+              IVA mensual ordinario (21%): {importesMensualesOrdinarios.iva.toFixed(2)} €
             </div>
 
+            {esAnualMensualActual && (
+              <>
+                <div>
+                  Base mensual después del descuento: {importesMensuales.base.toFixed(2)} €
+                </div>
+                <div>
+                  IVA mensual después del descuento: {importesMensuales.iva.toFixed(2)} €
+                </div>
+              </>
+            )}
             {esPagoAnualActual && (
               <>
                 <div>
