@@ -306,6 +306,7 @@ export default function VerContrato() {
 
   const esMensualFlexibleV6 =
     esContratoV6 &&
+    !esCustodiaV6 &&
     periodicidadV6 === "mensual" &&
     !permanenciaV6;
 
