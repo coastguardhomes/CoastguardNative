@@ -1,3 +1,4 @@
+
 import React, { useRef, useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Menu from "../../layouts/Menu";
@@ -8,7 +9,8 @@ const VERSIONES_CONTRATO_ADMITIDAS = new Set([
   "CONTRATO_SERVICIOS_V2_2026-11-06",
   "CONTRATO_SERVICIOS_V3_2026-11-12",
   "CONTRATO_SERVICIOS_V4_2026-11-22",
-  "CONTRATO_SERVICIOS_V5_2026-12-19"
+  "CONTRATO_SERVICIOS_V5_2026-12-19",
+  "CONTRATO_SERVICIOS_V6_2026-12-19"
 ]);
 
 const VERSION_CONSENTIMIENTO_INICIO =
@@ -75,7 +77,7 @@ export default function ClienteFirmaDibujar({
         const { data: contrato, error } = await supabase
           .from("contratos")
           .select(
-            "id, estado, firma_url, firma_cliente, periodicidad_pago, descuento_anual_pct, permanencia_anual, precio_sin_descuento, descuento_compromiso_pct, version_condiciones"
+            "id, modalidad, estado, firma_url, firma_cliente, periodicidad_pago, descuento_anual_pct, permanencia_anual, precio_sin_descuento, descuento_compromiso_pct, duracion_meses, fecha_fin, version_condiciones"
           )
           .eq("id", numericId)
           .maybeSingle();
@@ -135,15 +137,19 @@ export default function ClienteFirmaDibujar({
           versionRegistrada === "CONTRATO_SERVICIOS_V4_2026-11-22";
         const esV5 =
           versionRegistrada === "CONTRATO_SERVICIOS_V5_2026-12-19";
+        const esV6 =
+          versionRegistrada === "CONTRATO_SERVICIOS_V6_2026-12-19";
 
-        const permanenciaAnual = esV4 || esV5
+        const permanenciaAnual = esV4 || esV5 || esV6
           ? contrato.permanencia_anual === true
           : periodicidad === "anual";
 
         const descuentoAnualPct = Number(contrato.descuento_anual_pct ?? 0);
         const descuentoCompromiso = esV4
           ? Number(contrato.descuento_compromiso_pct ?? 0)
-          : descuentoAnualPct;
+          : esV6
+            ? Number(contrato.descuento_compromiso_pct ?? 0)
+            : descuentoAnualPct;
 
         if (esV4) {
           if (
@@ -181,6 +187,45 @@ export default function ClienteFirmaDibujar({
             );
             return;
           }
+        } else if (esV6) {
+          const modalidad = String(contrato.modalidad || "");
+          const esCustodia = modalidad === "custodia_llaves";
+          const precioOrdinario = Number(contrato.precio_sin_descuento);
+          const duracionValida = permanenciaAnual
+            ? Number(contrato.duracion_meses) === 12 &&
+              Boolean(String(contrato.fecha_fin || "").trim())
+            : contrato.duracion_meses == null &&
+              contrato.fecha_fin == null;
+          const descuentoEsperado = esCustodia
+            ? 0
+            : permanenciaAnual
+              ? 10
+              : 0;
+          const modalidadValida =
+            (periodicidad === "mensual" &&
+              permanenciaAnual === false &&
+              descuentoAnualPct === 0) ||
+            (periodicidad === "mensual" &&
+              permanenciaAnual === true &&
+              !esCustodia &&
+              descuentoAnualPct === 10) ||
+            (periodicidad === "anual" &&
+              permanenciaAnual === true &&
+              descuentoAnualPct === descuentoEsperado);
+
+          if (
+            !modalidadValida ||
+            !duracionValida ||
+            Number(contrato.descuento_compromiso_pct ?? 0) !== 0 ||
+            !Number.isFinite(precioOrdinario) ||
+            precioOrdinario <= 0
+          ) {
+            setEstadoComprobacion("error");
+            setMensajeComprobacion(
+              "La modalidad V6, su duración, precio ordinario o descuento no son coherentes. Contacta con administración."
+            );
+            return;
+          }
         } else if (
           !Number.isFinite(descuentoCompromiso) ||
           descuentoCompromiso < 0 ||
@@ -201,6 +246,9 @@ export default function ClienteFirmaDibujar({
           precio_sin_descuento: Number(
             contrato.precio_sin_descuento ?? 0
           ),
+          modalidad: String(contrato.modalidad || ""),
+          duracion_meses: contrato.duracion_meses ?? null,
+          fecha_fin: contrato.fecha_fin ?? null,
           version_condiciones: versionRegistrada
         });
 
@@ -396,7 +444,7 @@ export default function ClienteFirmaDibujar({
       } = await supabase
         .from("contratos")
         .select(
-          "id, estado, firma_url, firma_cliente, periodicidad_pago, descuento_anual_pct, permanencia_anual, descuento_compromiso_pct, duracion_meses, fecha_fin, version_condiciones"
+          "id, modalidad, estado, firma_url, firma_cliente, periodicidad_pago, descuento_anual_pct, permanencia_anual, precio_sin_descuento, descuento_compromiso_pct, duracion_meses, fecha_fin, version_condiciones"
         )
         .eq("id", numericId)
         .maybeSingle();
@@ -442,6 +490,21 @@ export default function ClienteFirmaDibujar({
             Number(
               contratoActual.descuento_compromiso_pct ?? 0
             ) !== contratoInfo.descuento_compromiso_pct)) ||
+        (contratoInfo.version_condiciones ===
+          "CONTRATO_SERVICIOS_V6_2026-12-19" &&
+          (String(contratoActual.modalidad || "") !==
+            contratoInfo.modalidad ||
+            contratoActual.permanencia_anual !==
+              contratoInfo.permanencia_anual ||
+            Number(contratoActual.descuento_anual_pct ?? 0) !==
+              contratoInfo.descuento_anual_pct ||
+            Number(contratoActual.descuento_compromiso_pct ?? 0) !== 0 ||
+            Number(contratoActual.precio_sin_descuento ?? 0) !==
+              contratoInfo.precio_sin_descuento ||
+            Number(contratoActual.duracion_meses ?? 0) !==
+              (contratoInfo.permanencia_anual ? 12 : 0) ||
+            String(contratoActual.fecha_fin || "") !==
+              String(contratoInfo.fecha_fin || ""))) ||
         (contratoInfo.version_condiciones ===
           "CONTRATO_SERVICIOS_V5_2026-12-19" &&
           (contratoActual.permanencia_anual !==
@@ -721,6 +784,122 @@ export default function ClienteFirmaDibujar({
               }}
             >
               {contratoInfo?.version_condiciones ===
+              "CONTRATO_SERVICIOS_V6_2026-12-19" ? (
+                contratoInfo.modalidad === "custodia_llaves" ? (
+                  contratoInfo.periodicidad_pago === "anual" ? (
+                    <>
+                      Acepto la custodia de llaves por un período inicial de
+                      12 meses, mediante un único pago anual anticipado y sin
+                      descuento. Se renueva automáticamente por períodos
+                      sucesivos de 12 meses con pago anticipado, salvo
+                      solicitud de cancelación con al menos un mes de
+                      preaviso antes de la renovación. No se aplica descuento
+                      ni compensación por descuento. Se mantienen los derechos
+                      legales de desistimiento y resolución.
+                      <br /><br />
+                      I accept keyholding for an initial 12-month term, paid
+                      in one annual advance payment with no discount. It
+                      renews automatically for successive 12-month terms with
+                      advance payment unless cancellation is requested at
+                      least one month before renewal. No discount or
+                      discount-related compensation applies. Statutory rights
+                      remain unaffected.
+                    </>
+                  ) : (
+                    <>
+                      Acepto la custodia de llaves con facturación mensual,
+                      sin permanencia mínima ni descuento. Puedo solicitar la
+                      baja con un mes de preaviso, sin perjuicio de los
+                      derechos legales.
+                      <br /><br />
+                      I accept keyholding billed monthly, with no minimum
+                      commitment or discount. I may cancel with one month's
+                      notice, without prejudice to statutory rights.
+                    </>
+                  )
+                ) : contratoInfo.periodicidad_pago === "anual" ? (
+                  <>
+                    Acepto expresamente una duración inicial de 12 meses,
+                    abonada mediante un único pago anual anticipado con un
+                    descuento del 10 % sobre las doce mensualidades antes de
+                    IVA. Se renueva automáticamente por períodos sucesivos
+                    de 12 meses, con pago anual anticipado y el descuento
+                    indicado, salvo solicitud de cancelación con al menos un
+                    mes de preaviso antes de la renovación. El servicio se
+                    mantiene durante el período pagado. No se realizará
+                    devolución automática por cancelación voluntaria
+                    anticipada, sin perjuicio de los derechos legales.
+                    <br /><br />
+                    I expressly accept an initial 12-month term, paid in one
+                    annual advance payment with a 10% discount on the twelve
+                    monthly fees before VAT. It renews automatically for
+                    successive 12-month terms, paid annually in advance with
+                    the stated discount, unless cancellation is requested at
+                    least one month before renewal. Service continues
+                    throughout the paid period. No automatic refund will be
+                    made for voluntary early cancellation, without prejudice
+                    to statutory rights.
+                  </>
+                ) : contratoInfo.permanencia_anual ? (
+                  <>
+                    Acepto expresamente una duración inicial de 12 meses, con
+                    facturación mensual y descuento del 10 % sobre la cuota
+                    ordinaria antes de IVA. El compromiso inicial es de 12
+                    meses y se renueva por períodos sucesivos de 12 meses con
+                    facturación mensual y el descuento indicado, salvo
+                    solicitud de cancelación con al menos un mes de preaviso
+                    antes de la renovación. Si solicito la baja voluntaria
+                    antes de completar el período, cualquier compensación
+                    solo podrá referirse al descuento efectivamente
+                    disfrutado, calcularse de forma proporcional, estar
+                    legalmente permitida y justificarse por separado. No se
+                    cargará automáticamente. Se mantienen los derechos
+                    legales de desistimiento y resolución.
+                    COMPENSACION_DESCUENTO_DISFRUTADO_V1: cuota ordinaria
+                    mensual × 10 % × mensualidades efectivamente facturadas
+                    con descuento hasta la fecha efectiva, con límite del
+                    descuento total previsto para el período inicial de doce
+                    meses. EARLY_TERMINATION_DISCOUNT_BENEFIT_V1: ordinary
+                    monthly fee × 10% × discounted monthly instalments
+                    actually billed up to the effective termination date,
+                    capped at the total discount planned for the initial
+                    twelve-month term.
+                    <br /><br />
+                    I expressly accept an initial 12-month term, billed
+                    monthly with a 10% discount on the ordinary fee before
+                    VAT. The initial commitment is 12 months and renews for
+                    successive 12-month terms, billed monthly with the stated
+                    discount, unless cancellation is requested at least one
+                    month before renewal. If I voluntarily cancel before the
+                    term ends, any compensation may only relate to the
+                    discount actually received, must be proportionate,
+                    legally permitted and separately substantiated. It will
+                    not be charged automatically. Statutory withdrawal and
+                    termination rights remain unaffected.
+                    COMPENSACION_DESCUENTO_DISFRUTADO_V1: cuota ordinaria
+                    mensual × 10 % × mensualidades efectivamente facturadas
+                    con descuento hasta la fecha efectiva, con límite del
+                    descuento total previsto para el período inicial de doce
+                    meses. EARLY_TERMINATION_DISCOUNT_BENEFIT_V1: ordinary
+                    monthly fee × 10% × discounted monthly instalments
+                    actually billed up to the effective termination date,
+                    capped at the total discount planned for the initial
+                    twelve-month term.
+                  </>
+                ) : (
+                  <>
+                    Acepto el servicio mensual flexible, sin permanencia ni
+                    descuento. Se factura mes a mes y puedo solicitar la baja
+                    con un mes de preaviso, sin perjuicio de mis derechos
+                    legales.
+                    <br /><br />
+                    I accept flexible monthly service, with no minimum
+                    commitment or discount. Billing is monthly and I may
+                    cancel with one month's notice, without prejudice to
+                    statutory rights.
+                  </>
+                )
+              ) : contratoInfo?.version_condiciones ===
               "CONTRATO_SERVICIOS_V5_2026-12-19" ? (
                 contratoInfo.periodicidad_pago === "anual" ? (
                   <>
