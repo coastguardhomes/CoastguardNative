@@ -1,3 +1,4 @@
+
 import React, { useEffect, useState } from "react";
 import Menu from "../../layouts/Menu";
 import { supabase } from "../../lib/supabase";
@@ -14,22 +15,26 @@ export default function EditarVivienda() {
     direccion: "",
     ciudad: "",
     codigo_postal: "",
+    tamano: "",
   });
 
   const [clientes, setClientes] = useState([]);
   const [tecnicos, setTecnicos] = useState([]);
-  const [contratos, setContratos] = useState([]); // ← AÑADIDO
+  const [contratos, setContratos] = useState([]);
   const [mensaje, setMensaje] = useState("");
 
   useEffect(() => {
     async function cargarVivienda() {
       const { data, error } = await supabase
         .from("viviendas")
-        .select("cliente_id, tecnico_id, nombre, direccion, ciudad, codigo_postal")
+        .select(
+          "cliente_id, tecnico_id, nombre, direccion, ciudad, codigo_postal, tamano"
+        )
         .eq("id", id)
         .single();
 
       if (error) {
+        console.error("Error cargando vivienda:", error);
         setMensaje("Error cargando vivienda");
         return;
       }
@@ -38,38 +43,66 @@ export default function EditarVivienda() {
         ...data,
         cliente_id: data.cliente_id || "",
         tecnico_id: data.tecnico_id || "",
+        tamano: data.tamano || "",
       });
     }
 
-    async function cargarContratos() {   // ← AÑADIDO
+    async function cargarContratos() {
       const { data, error } = await supabase
         .from("contratos")
         .select("*")
         .eq("vivienda_id", id);
 
-      if (!error) setContratos(data || []);
+      if (!error) {
+        setContratos(data || []);
+      } else {
+        console.error("Error cargando contratos:", error);
+      }
     }
 
-    // Sin cliente la vivienda queda huérfana: no se le puede crear contrato
-    // ni inspección (ambos cuelgan de la relación cliente -> vivienda).
     async function cargarListas() {
-      const [{ data: cli }, { data: tec }] = await Promise.all([
-        supabase.from("clientes").select("id, nombre").order("nombre"),
-        supabase.from("tecnicos").select("id, nombre").order("nombre"),
-      ]);
+      const [{ data: cli, error: errorClientes }, { data: tec, error: errorTecnicos }] =
+        await Promise.all([
+          supabase
+            .from("clientes")
+            .select("id, nombre")
+            .order("nombre"),
+          supabase
+            .from("tecnicos")
+            .select("id, nombre")
+            .order("nombre"),
+        ]);
+
+      if (errorClientes) {
+        console.error("Error cargando clientes:", errorClientes);
+      }
+
+      if (errorTecnicos) {
+        console.error("Error cargando técnicos:", errorTecnicos);
+      }
 
       setClientes(cli || []);
       setTecnicos(tec || []);
     }
 
     cargarVivienda();
-    cargarContratos();  // ← AÑADIDO
+    cargarContratos();
     cargarListas();
   }, [id]);
 
   async function guardarCambios() {
+    setMensaje("");
+
     if (!form.cliente_id) {
       setMensaje("Selecciona el cliente propietario de la vivienda");
+      return;
+    }
+
+    if (
+      form.tamano &&
+      !["pequena", "mediana", "grande"].includes(form.tamano)
+    ) {
+      setMensaje("Selecciona un tamaño de vivienda válido");
       return;
     }
 
@@ -82,11 +115,13 @@ export default function EditarVivienda() {
         direccion: form.direccion,
         ciudad: form.ciudad,
         codigo_postal: form.codigo_postal,
+        tamano: form.tamano || null,
       })
       .eq("id", id);
 
     if (error) {
-      setMensaje("Error guardando cambios");
+      console.error("Error guardando vivienda:", error);
+      setMensaje("Error guardando cambios: " + error.message);
       return;
     }
 
@@ -141,7 +176,9 @@ export default function EditarVivienda() {
           <label>Cliente</label>
           <select
             value={form.cliente_id}
-            onChange={(e) => setForm({ ...form, cliente_id: e.target.value })}
+            onChange={(e) =>
+              setForm({ ...form, cliente_id: e.target.value })
+            }
             style={inputStyle}
           >
             <option value="">Selecciona cliente</option>
@@ -155,7 +192,9 @@ export default function EditarVivienda() {
           <label>Técnico asignado</label>
           <select
             value={form.tecnico_id}
-            onChange={(e) => setForm({ ...form, tecnico_id: e.target.value })}
+            onChange={(e) =>
+              setForm({ ...form, tecnico_id: e.target.value })
+            }
             style={inputStyle}
           >
             <option value="">Sin técnico asignado</option>
@@ -166,32 +205,55 @@ export default function EditarVivienda() {
             ))}
           </select>
 
+          <label>Tamaño de la vivienda</label>
+          <select
+            value={form.tamano}
+            onChange={(e) =>
+              setForm({ ...form, tamano: e.target.value })
+            }
+            style={inputStyle}
+          >
+            <option value="">Selecciona tamaño</option>
+            <option value="pequena">Pequeña</option>
+            <option value="mediana">Mediana (+30 €/mes)</option>
+            <option value="grande">Grande (+50 €/mes)</option>
+          </select>
+
           <label>Nombre</label>
           <input
-            value={form.nombre}
-            onChange={(e) => setForm({ ...form, nombre: e.target.value })}
+            value={form.nombre || ""}
+            onChange={(e) =>
+              setForm({ ...form, nombre: e.target.value })
+            }
             style={inputStyle}
           />
 
           <label>Dirección</label>
           <input
-            value={form.direccion}
-            onChange={(e) => setForm({ ...form, direccion: e.target.value })}
+            value={form.direccion || ""}
+            onChange={(e) =>
+              setForm({ ...form, direccion: e.target.value })
+            }
             style={inputStyle}
           />
 
           <label>Ciudad</label>
           <input
-            value={form.ciudad}
-            onChange={(e) => setForm({ ...form, ciudad: e.target.value })}
+            value={form.ciudad || ""}
+            onChange={(e) =>
+              setForm({ ...form, ciudad: e.target.value })
+            }
             style={inputStyle}
           />
 
           <label>Código Postal</label>
           <input
-            value={form.codigo_postal}
+            value={form.codigo_postal || ""}
             onChange={(e) =>
-              setForm({ ...form, codigo_postal: e.target.value })
+              setForm({
+                ...form,
+                codigo_postal: e.target.value,
+              })
             }
             style={inputStyle}
           />
@@ -216,7 +278,6 @@ export default function EditarVivienda() {
           </button>
         </div>
 
-        {/* 🔵 CONTRATOS DE ESTA VIVIENDA */}
         <h2 style={{ marginTop: "30px", color: "#4db8ff" }}>
           Contratos de esta vivienda
         </h2>
@@ -234,9 +295,15 @@ export default function EditarVivienda() {
                 marginBottom: "10px",
               }}
             >
-              <p><strong>ID:</strong> {c.id}</p>
-              <p><strong>Precio:</strong> {c.precio} €</p>
-              <p><strong>Inicio:</strong> {c.fecha_inicio}</p>
+              <p>
+                <strong>ID:</strong> {c.id}
+              </p>
+              <p>
+                <strong>Precio:</strong> {c.precio} €
+              </p>
+              <p>
+                <strong>Inicio:</strong> {c.fecha_inicio}
+              </p>
             </div>
           ))
         )}
