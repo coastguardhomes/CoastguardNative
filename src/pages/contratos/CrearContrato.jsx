@@ -153,6 +153,7 @@ export default function CrearContrato() {
       ...prev,
       cliente_id: clienteId,
       vivienda_id: "",
+      tecnico_id: "",
       dni: clienteEncontrado
         ? clienteEncontrado.dni || clienteEncontrado.cif || ""
         : "",
@@ -194,6 +195,9 @@ export default function CrearContrato() {
       return {
         ...prev,
         vivienda_id: viviendaId,
+        tecnico_id: vivienda?.tecnico_id
+          ? String(vivienda.tecnico_id)
+          : "",
         precio_vivienda: precioVivienda,
         precio: precioBase,
       };
